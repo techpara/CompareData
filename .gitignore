@@ -1,0 +1,14 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+.idea/
+TestResults/
+dist/
+
+# Track Claude Code files (the global gitignore excludes them).
+!CLAUDE.md
+!.claude/
+# Machine-specific permissions stay local.
+.claude/settings.local.json

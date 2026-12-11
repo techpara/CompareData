@@ -1,0 +1,23 @@
+# CompareData — notes for Claude
+
+Beyond Compare–style compare tool. Its structure copies ProjectHub: .NET 10 WPF with WebView2, and `build.cmd` produces a single exe in `dist\`.
+
+## Layout
+- `src/CompareData.App/` is the only project.
+  - `App.xaml.cs`: parses the command line (`Services/CommandLine.cs`) and enforces a single instance (mutex plus named pipe `CompareData.v1.<user>.pipe`). A second start sends its request as JSON over the pipe and exits.
+  - `MainWindow.xaml.cs`: hosts WebView2. It unpacks the embedded `wwwroot/**` to `%LocalAppData%\CompareData\wwwroot` and serves it at `https://comparedata.local/`. It queues requests until the page calls `ready`. On close it asks the page first through the `closing` event, which handles unsaved edits; if the page doesn't answer within 3 s, it force-closes.
+  - `Bridge/PageBridge.cs`: RPC. The page sends `{id, method, args}` and gets back `{id, ok, result|error}`. The app pushes events as `{event, data}` (`request`, `progress`, `drop`, `closing`).
+  - `Bridge/FolderCompare.cs`: the recursive compare job (rules quick/size/content, exclude patterns, progress, cancel).
+  - `Bridge/FileOps.cs`: text read/save (keeps encoding and EOL), backups, image read (non-browser formats converted to PNG), byte ranges, copy, recycle, open with.
+  - `Services/ShellMenu.cs`: Explorer verbs under HKCU. `Refresh()` rewrites the dynamic "Compare to 'x'" verb whenever the left side changes (`Services/LeftSide.cs`, `left.json`).
+  - `Services/Store.cs`: `settings.json` and `sessions.json` in `%AppData%\CompareData`. The page owns their content. C# only reads a few flags (contextMenu, menu*).
+- `wwwroot/`: plain JS, with no build step and no framework.
+  - `app.js`: helpers, `rpc`, `ui` (modals and menus), Settings, Sessions, VList (virtual list), Tabs, Home, App, menubar and keys.
+  - `diff.js`: line diff (patience anchors plus Myers) and word diff. It also runs in Node for tests.
+  - `folder.js`, `text.js`, `picture.js`, `hex.js`: one view each, registered in `Views`.
+  - `options.js`: the Options window. Sections are listed in `SECTIONS`, and the defaults are in `DEFAULTS` in app.js.
+
+## Gotchas
+- VList rows are rebuilt by `refresh()`. Don't call it from a mousedown handler, because that swallows dblclick. Restyle rows in place instead (see `TextView.setCaret`).
+- Explorer starts one process per selected item for "Compare Selected" (MultiSelectModel=Document). `CommandLine.Collect` gathers them through `pending.txt` and a mutex.
+- Building can't happen in the cloud sandbox (nuget is blocked). Compile-check the non-WPF C# against stubs and test the UI in headless Chrome with a mock `chrome.webview`.
