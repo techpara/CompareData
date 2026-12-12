@@ -84,18 +84,20 @@ Views.folder.prototype.rulesDialog = async function () {
   const nf = { incFiles: splitMasks(w.incFiles).join('\n') || '*.*', incDirs: splitMasks(w.incDirs).join('\n') || '*', exFiles: st.exFiles.join('\n'), exDirs: st.exDirs.join('\n') };
   const nfAreas = {};
   const nfBox = (key, label) => { const a = area(() => nf[key], (x) => { nf[key] = x; }, 7); nfAreas[key] = a; return h('div', { class: 'sd-field' }, h('span', null, label), a); };
+  const presetName = h('input', { placeholder: 'Preset name', spellcheck: 'false', style: { width: '160px', flex: '0 0 auto' } });
   const nameFilters = h('div', null,
     h('div', { class: 'sd-grid2' }, nfBox('incFiles', 'Include files:'), nfBox('exFiles', 'Exclude files:'), nfBox('incDirs', 'Include folders:'), nfBox('exDirs', 'Exclude folders:')),
     note('One mask per line (or separated by ;). * and ? work. Include: only names that match are compared. Exclude: matching names are skipped. A mask with a \\ in it is matched against the path from the top folder.'),
     h('div', { class: 'sd-row' },
       h('button', { class: 'btn', onclick: () => { Object.assign(nf, { incFiles: '*.*', incDirs: '*', exFiles: '', exDirs: '' }); for (const k in nfAreas) nfAreas[k].value = nf[k]; } }, 'Clear'),
-      h('button', { class: 'btn', onclick: async () => {
+      presetName,
+      h('button', { class: 'btn', title: 'Save the exclude lists under this name', onclick: async () => {
+        const name = presetName.value.trim();
+        if (!name) { presetName.focus(); return; }
         const mask = [...splitMasks(nf.exFiles), ...splitMasks(nf.exDirs).map((x) => x.replace(/\\+$/, '') + '\\')].join('; ');
-        const name = await ui.prompt('Add To Presets', 'Preset name', 'My filter');
-        if (name == null || !name.trim()) return;
-        (Settings.v.filterPresets = Settings.v.filterPresets || []).push({ name: name.trim(), mask });
-        await Settings.save(); v.fillPresets(); ui.toast(`Added preset "${name.trim()}"`);
-      } }, 'Add To Presets…')));
+        (Settings.v.filterPresets = Settings.v.filterPresets || []).push({ name, mask });
+        await Settings.save(); v.fillPresets(); presetName.value = ''; ui.toast(`Added preset "${name}"`);
+      } }, 'Add To Presets')));
 
   // ---------- Other Filters ----------
   const KINDS = [['sizeMin', 'Size at least', 'KB'], ['sizeMax', 'Size at most', 'KB'], ['newerDays', 'Modified in the last', 'days'], ['olderDays', 'Modified more than', 'days ago']];
@@ -175,8 +177,8 @@ Views.folder.prototype.rulesDialog = async function () {
     await Settings.save();
     ui.toast('Saved as the default for new folder compares');
   }
-  if (st.l !== v.left || st.r !== v.right) { v.left = st.l; v.right = st.r; }
   v.modeSel.value = v.mode;
-  await v.reload();
+  if (st.l !== v.left || st.r !== v.right) v.setPaths(st.l, st.r);   // also resets alignments and reloads
+  else await v.reload();
   v.updateButtons();
 };
