@@ -60,8 +60,9 @@ public sealed class PageBridge : IDisposable
             return;
         }
 
-        var id = (int?)msg["id"] ?? 0;
-        var method = (string?)msg["method"] ?? "";
+        int id = 0;
+        try { id = (int?)msg["id"] ?? 0; } catch { return; }
+        string method; try { method = (string?)msg["method"] ?? ""; } catch { return; }
         var args = msg["args"] as JsonObject ?? new JsonObject();
         var reply = new JsonObject { ["id"] = id };
         try

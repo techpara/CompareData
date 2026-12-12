@@ -293,10 +293,12 @@ Views.folder = class FolderView extends CompareView {
       this.firstExpand();
       this.setupRefresh();
     } catch (e) {
+      if (this.cur !== cur) return;   // replaced by a newer compare: stay quiet
       if (e.message !== 'Cancelled') { this.log(`Compare failed: ${e.message || e}`, true); ui.error(e); } else this.log('Comparison stopped.', true);
     } finally {
       rpc.off('progress', off);
-      if (this.cur === cur) { this.cur = null; busy.close(); }
+      busy.close();   // always: a replaced compare must not leave its progress row behind
+      if (this.cur === cur) this.cur = null;
     }
   }
 
@@ -337,7 +339,7 @@ Views.folder = class FolderView extends CompareView {
     if (min <= 0) return;
     this._rt = setInterval(() => {
       if (!this.el.isConnected) { clearInterval(this._rt); return; }
-      if (Tabs.active === this && !document.hidden) this.reload();
+      if (Tabs.active === this && !document.hidden && !this.cur && !document.querySelector('.modal-bg')) this.reload();
     }, min * 60000);
   }
   // "Align filenames with different extensions" and the alignment overrides of the Rules → Misc tab.

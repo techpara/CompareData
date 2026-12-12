@@ -467,8 +467,32 @@ Views.text = class TextView extends CompareView {
     const n = this.S.left.lines.length + ':' + this.S.right.lines.length;
     if (this._counts && this._counts !== n) { this.pins = []; this.isolated.left.clear(); this.isolated.right.clear(); this.ignoredH.clear(); }
     this._counts = n;
+    this.remapBookmarks();
     this.selA = this.selB = -1;
     this.recompute(); Tabs.render();
+  }
+
+  // Bookmarks are line numbers, so they must follow their line when lines are inserted or removed above them.
+  remapBookmarks() {
+    const cur = { left: this.S.left.lines, right: this.S.right.lines };
+    const prev = this._bmSnap;
+    if (prev && this.bms && this.bms.size) {
+      const out = new Set();
+      for (const k of this.bms) {
+        const side = k[0] === 'l' ? 'left' : 'right'; let idx = +k.slice(1);
+        const a = prev[side], b = cur[side], d = b.length - a.length;
+        if (d !== 0) {
+          let p = 0; const m = Math.min(a.length, b.length);
+          while (p < m && a[p] === b[p]) p++;
+          let sfx = 0; while (sfx < m - p && a[a.length - 1 - sfx] === b[b.length - 1 - sfx]) sfx++;
+          if (idx >= a.length - sfx) idx += d;
+          else if (d < 0 && idx >= p && idx < p - d) continue;   // its line was deleted
+        }
+        out.add(k[0] + idx);
+      }
+      this.bms = out;
+    }
+    this._bmSnap = { left: cur.left.slice(), right: cur.right.slice() };
   }
 
   copyHunk(to) {
@@ -842,7 +866,7 @@ Views.text = class TextView extends CompareView {
     const remember = (key, v) => { if (!v) return; const hs = f[key]; const i = hs.indexOf(v); if (i >= 0) hs.splice(i, 1); hs.unshift(v); if (hs.length > 20) hs.length = 20; };
     const update = () => { sync(); const o = this.occurrences(); info.textContent = o === undefined ? 'Invalid regular expression' : !f.q ? '' : o && o.length ? `${o.length} match(es)` : 'Not found'; info.classList.toggle('bad', o === undefined || (!!f.q && o && !o.length)); };
     const go = (d) => { sync(); remember('hist', f.q); this.findNext(d, info); };
-    inp.addEventListener('input', () => { this.found = null; update(); });
+    let ft = 0; inp.addEventListener('input', () => { this.found = null; clearTimeout(ft); ft = setTimeout(update, this.rows.length > 20000 ? 200 : 0); });
     rinp.addEventListener('input', sync);
     const keys = (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); if (e.target === rinp) { sync(); remember('rhist', f.rq); this.replaceOne(info); } else go(e.shiftKey ? -1 : 1); } if (e.key === 'Escape') this.hideFind(); if (e.key === 'F3') { e.preventDefault(); go(e.shiftKey ? -1 : 1); } };
     inp.addEventListener('keydown', keys); rinp.addEventListener('keydown', keys);
@@ -928,7 +952,7 @@ Views.text = class TextView extends CompareView {
 
   // ---- bookmarks: keyed by the line of the row (left line, or right when the row is right-only) ----
   bmKey(i) { const r = this.rows[i]; if (!r || r.sep) return null; return r.l != null ? 'l' + r.l : 'r' + r.r; }
-  toggleBookmark() { if (!this.bms) this.bms = new Set(); const k = this.bmKey(this.caret); if (!k) return; this.bms.has(k) ? this.bms.delete(k) : this.bms.add(k); this.listL.refresh(); this.listR.refresh(); }
+  toggleBookmark() { if (!this.bms) this.bms = new Set(); if (!this._bmSnap) this._bmSnap = { left: this.S.left.lines.slice(), right: this.S.right.lines.slice() }; const k = this.bmKey(this.caret); if (!k) return; this.bms.has(k) ? this.bms.delete(k) : this.bms.add(k); this.listL.refresh(); this.listR.refresh(); }
   bookmarkRows() { const out = []; if (!this.bms) return out; for (let i = 0; i < this.rows.length; i++) { const k = this.bmKey(i); if (k && this.bms.has(k)) out.push(i); } return out; }
   gotoBookmark(d) {
     const bm = this.bookmarkRows(); if (!bm.length) { ui.toast('No bookmarks'); return; }

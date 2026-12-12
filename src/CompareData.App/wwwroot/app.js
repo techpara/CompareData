@@ -322,7 +322,21 @@ const Log = {
     const max = Math.max(100, +Settings.v.logMax || 100000);
     if (this.items.length > max) this.items.splice(0, this.items.length - max);
     for (const f of this.subs) f(e);
-    if (Settings.v.logFile) rpc.call('log.write', { path: Settings.v.logFile, text: this.fmt(e) + '\r\n', append: true }).catch(() => { });
+    if (Settings.v.logFile) this.queue(this.fmt(e) + '\r\n');
+  },
+  // File logging is batched: one append at a time, in order, with whatever piled up meanwhile.
+  _q: [], _busy: false,
+  queue(line) { this._q.push(line); if (!this._busy) this.flush(); },
+  async flush() {
+    this._busy = true;
+    try {
+      while (this._q.length) {
+        const text = this._q.join(''); this._q.length = 0;
+        const path = Settings.v.logFile; if (!path) break;
+        try { await rpc.call('log.write', { path, text, append: true }); this._warned = false; }
+        catch (e) { if (!this._warned) { this._warned = true; ui.toast('Cannot write log file: ' + (e.message || e), true); } this._q.length = 0; break; }
+      }
+    } finally { this._busy = false; }
   },
   clear() { this.items.length = 0; for (const f of this.subs) f(null); },
   async saveAs() {

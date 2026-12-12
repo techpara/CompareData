@@ -23,6 +23,7 @@ public static class CommandLine
             case "--register": ShellMenu.Register(); return null;
             case "--unregister": ShellMenu.Unregister(); return null;
             case "--select-left":
+                if (Norm(Arg(1)).Length == 0) return null;
                 LeftSide.Set(Norm(Arg(1)));
                 SingleInstance.TrySend(new JsonObject { ["type"] = "left" }.ToJsonString(), 500);
                 return null;
@@ -52,6 +53,7 @@ public static class CommandLine
 
     static JsonObject? CompareWithLeft(string path)
     {
+        if (string.IsNullOrWhiteSpace(path)) return null;
         path = Path.GetFullPath(path);
         var left = LeftSide.Get();
         if (left == null || string.Equals(left.Path, path, StringComparison.OrdinalIgnoreCase))

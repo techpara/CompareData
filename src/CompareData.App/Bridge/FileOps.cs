@@ -256,6 +256,11 @@ public static class FileOps
     {
         if (Directory.Exists(src))
         {
+            var s0 = Path.GetFullPath(src).TrimEnd('\\') + "\\";
+            var d0 = Path.GetFullPath(dst).TrimEnd('\\') + "\\";
+            if (d0.StartsWith(s0, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Cannot copy a folder into itself: " + src);
+            if (File.Exists(dst)) throw new IOException("A file with the same name exists: " + dst);
             Directory.CreateDirectory(dst);
             foreach (var f in Directory.EnumerateFiles(src)) Copy(f, Path.Combine(dst, Path.GetFileName(f)), backup);
             foreach (var d in Directory.EnumerateDirectories(src)) Copy(d, Path.Combine(dst, Path.GetFileName(d)), backup);
@@ -317,7 +322,7 @@ public static class FileOps
     {
         cmd = cmd.Trim();
         if (cmd.Length == 0) throw new ArgumentException("Empty command line");
-        cmd = cmd.Contains("%1") ? cmd.Replace("%1", path) : cmd + $" \"{path}\"";
+        cmd = cmd.Contains("%1") ? cmd.Replace("%1", '"' + path + '"') : cmd + $" \"{path}\"";
         string exe, args;
         if (cmd.StartsWith('"'))
         {
@@ -336,7 +341,7 @@ public static class FileOps
 
     public static void OpenWith(string path)
     {
-        try { Process.Start("rundll32.exe", $"shell32.dll,OpenAs_RunDLL {path}"); } catch { }
+        try { Process.Start("rundll32.exe", $"shell32.dll,OpenAs_RunDLL \"{path}\""); } catch { }
     }
 
     // ---- Folder compare row actions ----

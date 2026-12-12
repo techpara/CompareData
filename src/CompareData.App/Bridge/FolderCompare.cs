@@ -114,22 +114,26 @@ public static class FolderCompare
         }
         var inc = isDir ? c.R.IncDirs : c.R.IncFiles;
         if (inc.Count > 0 && !inc.Any(p => FileSystemName.MatchesSimpleExpression(p, f.Name, ignoreCase: true))) return true;
-        if (!isDir && f is FileInfo fi)
-        {
-            foreach (var (kind, v) in c.R.Filters)
-            {
-                bool ok = kind switch
-                {
-                    "sizeMin" => fi.Length >= v * 1024,
-                    "sizeMax" => fi.Length <= v * 1024,
-                    "newerDays" => fi.LastWriteTimeUtc >= DateTime.UtcNow.AddDays(-v),
-                    "olderDays" => fi.LastWriteTimeUtc <= DateTime.UtcNow.AddDays(-v),
-                    _ => true,
-                };
-                if (!ok) return true;
-            }
-        }
         return false;
+    }
+
+    /// <summary>Size/date rules. Judged on the pair, so a file passing on one side is never shown as an orphan because its twin failed.</summary>
+    static bool PassesMeta(Ctx c, FileSystemInfo? f)
+    {
+        if (f is not FileInfo fi) return false;
+        foreach (var (kind, v) in c.R.Filters)
+        {
+            bool ok = kind switch
+            {
+                "sizeMin" => fi.Length >= v * 1024,
+                "sizeMax" => fi.Length <= v * 1024,
+                "newerDays" => fi.LastWriteTimeUtc >= DateTime.UtcNow.AddDays(-v),
+                "olderDays" => fi.LastWriteTimeUtc <= DateTime.UtcNow.AddDays(-v),
+                _ => true,
+            };
+            if (!ok) return false;
+        }
+        return true;
     }
 
     static StringComparer Cmp(Ctx c) => c.R.NameCase ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
@@ -169,6 +173,7 @@ public static class FolderCompare
         {
             lm.TryGetValue(key, out var lf);
             rm.TryGetValue(key, out var rf);
+            if (key[0] == 'f' && c.R.Filters.Count > 0 && !PassesMeta(c, lf) && !PassesMeta(c, rf)) continue;
             var name = (lf ?? rf)!.Name;
             var childRel = rel.Length == 0 ? name : rel + "\\" + name;
             var node = new JsonObject { ["n"] = name };
