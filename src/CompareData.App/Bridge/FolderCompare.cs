@@ -1,4 +1,5 @@
 using System.IO.Enumeration;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace CompareData.App.Bridge;
@@ -11,13 +12,56 @@ namespace CompareData.App.Bridge;
 /// </summary>
 public static class FolderCompare
 {
-    public record Options(string Left, string Right, string Mode, List<string> Excludes, bool SkipHidden);
+    public record Options(string Left, string Right, string Mode, List<string> Excludes, bool SkipHidden, JsonObject? Rules = null);
+
+    /// <summary>What "the same" means plus the filters. Parsed from the page's rules object; without one, from the old Mode.</summary>
+    sealed class Rules
+    {
+        public bool Size = true, Time = true, Dst, Tz, Contents, SkipSame, Override = true, TextMode;
+        public bool NameCase, Unicode = true, FollowLinks, SkipSystem = true;
+        public double Tol = 2;
+        public FileAttributes Attr;
+        public List<string> IncFiles = [], IncDirs = [];
+        public List<(string Kind, double V)> Filters = [];
+
+        static bool Bool(JsonObject o, string k, bool d) => o[k] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : d;
+        static double Num(JsonObject o, string k, double d) => o[k] is JsonValue v && v.TryGetValue<double>(out var x) ? x : d;
+        static List<string> Masks(JsonObject o, string k)
+        {
+            var l = (o[k] as JsonArray)?.Select(x => (string?)x ?? "").Select(x => x.Trim()).Where(x => x.Length > 0).ToList() ?? [];
+            return l.Any(x => x == "*" || x == "*.*") ? [] : l;   // "everything" means no restriction
+        }
+
+        public static Rules From(Options o)
+        {
+            var r = new Rules();
+            var j = o.Rules;
+            if (j == null)
+            {
+                r.Time = o.Mode == "quick"; r.Contents = o.Mode == "content"; r.Override = o.Mode != "content";
+                return r;
+            }
+            r.Size = Bool(j, "size", true); r.Time = Bool(j, "time", true); r.Tol = Math.Max(0, Num(j, "tol", 2));
+            r.Dst = Bool(j, "dst", false); r.Tz = Bool(j, "tz", false);
+            r.Contents = Bool(j, "contents", false); r.TextMode = (string?)j["cmode"] == "text";
+            r.SkipSame = Bool(j, "skipSame", false); r.Override = Bool(j, "override", true);
+            r.NameCase = Bool(j, "nameCase", false); r.Unicode = Bool(j, "unicode", true);
+            r.FollowLinks = Bool(j, "followLinks", false); r.SkipSystem = Bool(j, "skipSystem", true);
+            foreach (var a in (j["attrs"] as JsonArray) ?? [])
+                r.Attr |= ((string?)a) switch { "readonly" => FileAttributes.ReadOnly, "hidden" => FileAttributes.Hidden, "system" => FileAttributes.System, "archive" => FileAttributes.Archive, _ => 0 };
+            r.IncFiles = Masks(j, "incFiles"); r.IncDirs = Masks(j, "incDirs");
+            foreach (var f in (j["filters"] as JsonArray) ?? [])
+                if (f is JsonObject fo && fo["kind"] is JsonValue kv && kv.TryGetValue<string>(out var kind)) r.Filters.Add((kind, Num(fo, "v", 0)));
+            return r;
+        }
+    }
 
     sealed class Ctx(Options o, CancellationToken ct, Action<string> progress)
     {
         public Options O = o;
         public CancellationToken Ct = ct;
         public Action<string> Progress = progress;
+        public Rules R = Rules.From(o);
         public int Files;
         public long LastReport = Environment.TickCount64;
         public List<(string pat, bool dirOnly, bool rel)> Ex = [];
@@ -58,20 +102,42 @@ public static class FolderCompare
 
     static bool Excluded(Ctx c, FileSystemInfo f, string rel)
     {
-        if (c.O.SkipHidden && (f.Attributes & FileAttributes.Hidden) != 0) return true;
-        bool isDir = (f.Attributes & FileAttributes.Directory) != 0;
+        var attr = f.Attributes;
+        if (c.O.SkipHidden && (attr & FileAttributes.Hidden) != 0) return true;
+        if (c.R.SkipSystem && (attr & FileAttributes.Hidden) != 0 && (attr & FileAttributes.System) != 0) return true;
+        bool isDir = (attr & FileAttributes.Directory) != 0;
         foreach (var (pat, dirOnly, isRel) in c.Ex)
         {
             if (dirOnly && !isDir) continue;
             var target = isRel ? rel : f.Name;
             if (FileSystemName.MatchesSimpleExpression(pat, target, ignoreCase: true)) return true;
         }
+        var inc = isDir ? c.R.IncDirs : c.R.IncFiles;
+        if (inc.Count > 0 && !inc.Any(p => FileSystemName.MatchesSimpleExpression(p, f.Name, ignoreCase: true))) return true;
+        if (!isDir && f is FileInfo fi)
+        {
+            foreach (var (kind, v) in c.R.Filters)
+            {
+                bool ok = kind switch
+                {
+                    "sizeMin" => fi.Length >= v * 1024,
+                    "sizeMax" => fi.Length <= v * 1024,
+                    "newerDays" => fi.LastWriteTimeUtc >= DateTime.UtcNow.AddDays(-v),
+                    "olderDays" => fi.LastWriteTimeUtc <= DateTime.UtcNow.AddDays(-v),
+                    _ => true,
+                };
+                if (!ok) return true;
+            }
+        }
         return false;
     }
 
+    static StringComparer Cmp(Ctx c) => c.R.NameCase ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+    static string NameKey(Ctx c, string name) => c.R.Unicode ? name.Normalize(NormalizationForm.FormC) : name;
+
     static Dictionary<string, FileSystemInfo> Read(Ctx c, DirectoryInfo? d, string rel)
     {
-        var map = new Dictionary<string, FileSystemInfo>(StringComparer.OrdinalIgnoreCase);
+        var map = new Dictionary<string, FileSystemInfo>(Cmp(c));
         if (d == null) return map;
         try
         {
@@ -80,7 +146,7 @@ public static class FolderCompare
                 var isDir = (f.Attributes & FileAttributes.Directory) != 0;
                 var r = rel.Length == 0 ? f.Name : rel + "\\" + f.Name;
                 if (Excluded(c, f, r)) continue;
-                map[(isDir ? "d|" : "f|") + f.Name] = f;
+                map[(isDir ? "d|" : "f|") + NameKey(c, f.Name)] = f;
             }
         }
         catch (UnauthorizedAccessException) { }
@@ -91,9 +157,10 @@ public static class FolderCompare
     static JsonArray CompareDirs(Ctx c, DirectoryInfo? l, DirectoryInfo? r, string rel)
     {
         c.Ct.ThrowIfCancellationRequested();
+        if (rel.Count(ch => ch == '\\') > 60) return new JsonArray();   // runaway symlink loop
         var lm = Read(c, l, rel);
         var rm = Read(c, r, rel);
-        var keys = lm.Keys.Union(rm.Keys, StringComparer.OrdinalIgnoreCase)
+        var keys = lm.Keys.Union(rm.Keys, Cmp(c))
             .OrderBy(k => k[0] == 'd' ? 0 : 1)
             .ThenBy(k => k[2..], StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -111,8 +178,8 @@ public static class FolderCompare
                 if (lf != null) node["lt"] = Ms(lf.LastWriteTimeUtc);
                 if (rf != null) node["rt"] = Ms(rf.LastWriteTimeUtc);
                 // Don't walk into junctions/symlinks (loops).
-                var ld = lf is DirectoryInfo a && (a.Attributes & FileAttributes.ReparsePoint) == 0 ? a : null;
-                var rd = rf is DirectoryInfo b && (b.Attributes & FileAttributes.ReparsePoint) == 0 ? b : null;
+                var ld = lf is DirectoryInfo a && (c.R.FollowLinks || (a.Attributes & FileAttributes.ReparsePoint) == 0) ? a : null;
+                var rd = rf is DirectoryInfo b && (c.R.FollowLinks || (b.Attributes & FileAttributes.ReparsePoint) == 0) ? b : null;
                 var kids = CompareDirs(c, ld, rd, childRel);
                 node["k"] = kids;
                 node["s"] = Summary(kids, lf != null, rf != null);
@@ -126,15 +193,9 @@ public static class FolderCompare
                 else if (rfi == null) node["s"] = "<";
                 else
                 {
-                    bool same = c.O.Mode switch
-                    {
-                        "size" => lfi.Length == rfi.Length,
-                        "content" => lfi.Length == rfi.Length && SameBytes(lfi.FullName, rfi.FullName, c.Ct),
-                        _ => lfi.Length == rfi.Length && Math.Abs((lfi.LastWriteTimeUtc - rfi.LastWriteTimeUtc).TotalSeconds) <= 2,
-                    };
-                    node["s"] = same ? "=" : "!";
+                    node["s"] = FilesSame(c, lfi, rfi) ? "=" : "!";
                     var dt = (lfi.LastWriteTimeUtc - rfi.LastWriteTimeUtc).TotalSeconds;
-                    if (Math.Abs(dt) > 2) node["nw"] = dt > 0 ? "l" : "r";
+                    if (!SameTime(c.R, dt)) node["nw"] = dt > 0 ? "l" : "r";
                 }
                 c.Files++;
                 if (Environment.TickCount64 - c.LastReport > 250)
@@ -146,6 +207,55 @@ public static class FolderCompare
             arr.Add(node);
         }
         return arr;
+    }
+
+    /// <summary>Timestamps match within the tolerance; optionally also when they differ by exactly 1 h (DST) or a whole number of hours (time zone).</summary>
+    static bool SameTime(Rules r, double dtSeconds)
+    {
+        var d = Math.Abs(dtSeconds);
+        if (d <= r.Tol) return true;
+        if (r.Dst && Math.Abs(d - 3600) <= r.Tol) return true;
+        if (r.Tz)
+        {
+            var h = Math.Round(d / 3600);
+            if (h >= 1 && h <= 14 && Math.Abs(d - h * 3600) <= r.Tol) return true;
+        }
+        return false;
+    }
+
+    static bool FilesSame(Ctx c, FileInfo l, FileInfo r)
+    {
+        var R = c.R;
+        bool quick = true;
+        if (R.Size && l.Length != r.Length) quick = false;
+        if (quick && R.Time && !SameTime(R, (l.LastWriteTimeUtc - r.LastWriteTimeUtc).TotalSeconds)) quick = false;
+        if (quick && R.Attr != 0 && ((l.Attributes ^ r.Attributes) & R.Attr) != 0) quick = false;
+        if (!R.Contents) return quick;
+        if (quick && R.SkipSame) return true;
+        if (!quick && !R.Override) return false;
+        if (R.TextMode) return SameText(l.FullName, r.FullName, c.Ct);
+        return l.Length == r.Length && SameBytes(l.FullName, r.FullName, c.Ct);
+    }
+
+    /// <summary>Same text, ignoring line-ending style and trailing spaces. Big files fall back to a byte compare.</summary>
+    static bool SameText(string a, string b, CancellationToken ct)
+    {
+        try
+        {
+            var fa = new FileInfo(a); var fb = new FileInfo(b);
+            if (fa.Length > (32L << 20) || fb.Length > (32L << 20)) return fa.Length == fb.Length && SameBytes(a, b, ct);
+            using var ra = new StreamReader(new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), true);
+            using var rb = new StreamReader(new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), true);
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                var la = ra.ReadLine(); var lb = rb.ReadLine();
+                if (la == null || lb == null) return la == null && lb == null;
+                if (!string.Equals(la.TrimEnd(), lb.TrimEnd(), StringComparison.Ordinal)) return false;
+            }
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     static string Summary(JsonArray kids, bool hasL, bool hasR)

@@ -47,7 +47,7 @@ public static class ShellMenu
         if (Store.Flag("menuCompareSelected", true))
             foreach (var c in SelectedClasses) SetVerb(c, CompareSel, "Compare Selected", "--compare-selected", "Document");
         // The "is it installed" marker lives on this key, so always write it, then Refresh hides it if wanted.
-        foreach (var c in SelectClasses) SetVerb(c, SelectLeft, SelectLabel(c), "--select-left", "Single");
+        foreach (var c in SelectClasses) SetVerb(c, SelectLeft, SelectLabel(c), "--select-left", "Single", IconFile("left.ico"));
         Refresh();
     }
 
@@ -76,7 +76,7 @@ public static class ShellMenu
             bool showSelect = Store.Flag("menuSelectLeft", true) && !(left != null && Store.Flag("hideSelectLeftWhenSaved", false));
             foreach (var c in SelectClasses)
             {
-                if (showSelect) SetVerb(c, SelectLeft, SelectLabel(c), "--select-left", "Single");
+                if (showSelect) SetVerb(c, SelectLeft, SelectLabel(c), "--select-left", "Single", IconFile("left.ico"));
                 else Delete(c, SelectLeft);
             }
             if (left == null || !Store.Flag("menuCompareTo", true)) return;
@@ -91,14 +91,37 @@ public static class ShellMenu
 
     static string SelectLabel(string cls) => cls == Background ? "Select Left Folder for Compare" : "Select Left Side to Compare";
 
-    static void SetVerb(string cls, string verb, string label, string arg, string multi)
+    /// <summary>
+    /// Unpacks an embedded menu icon to %LocalAppData%\CompareData\icons and returns its path,
+    /// or null (then the verb uses the app icon) if that fails.
+    /// </summary>
+    static string? IconFile(string name)
+    {
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CompareData", "icons");
+            var path = Path.Combine(dir, name);
+            using var src = typeof(ShellMenu).Assembly.GetManifestResourceStream("icons/" + name);
+            if (src == null) return null;
+            if (!File.Exists(path) || new FileInfo(path).Length != src.Length)
+            {
+                Directory.CreateDirectory(dir);
+                using var dst = File.Create(path);
+                src.CopyTo(dst);
+            }
+            return path;
+        }
+        catch { return null; }
+    }
+
+    static void SetVerb(string cls, string verb, string label, string arg, string multi, string? icon = null)
     {
         // The background gets the open folder as %V. Drives and backgrounds can be a root like D:\ whose trailing
         // backslash would escape the closing quote, so add "\." (D:\\. = D:\); the app normalizes the path.
         var target = cls == Background ? @"%V\." : cls == "Drive" ? @"%1\." : "%1";
         using var k = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{cls}\shell\{verb}");
         k.SetValue("MUIVerb", label);
-        k.SetValue("Icon", $"\"{Exe}\",0");
+        k.SetValue("Icon", icon != null ? $"\"{icon}\"" : $"\"{Exe}\",0");
         k.SetValue("MultiSelectModel", multi);
         using var cmd = k.CreateSubKey("command");
         cmd.SetValue("", $"\"{Exe}\" {arg} \"{target}\"");

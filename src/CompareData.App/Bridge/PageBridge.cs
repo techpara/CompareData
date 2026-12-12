@@ -121,7 +121,7 @@ public sealed class PageBridge : IDisposable
                 var opts = new FolderCompare.Options(
                     S("left"), S("right"), S("mode"),
                     (a["excludes"] as JsonArray ?? []).Select(x => (string?)x ?? "").Where(x => x.Trim().Length > 0).ToList(),
-                    B("skipHidden"));
+                    B("skipHidden"), a["rules"] as JsonObject);
                 try
                 {
                     return await Task.Run(() => FolderCompare.Run(opts, cts.Token,
@@ -171,6 +171,7 @@ public sealed class PageBridge : IDisposable
             case "pickSaveFile": return PickSaveFile(S("initial"));
             case "clip.get": return Clipboard.ContainsText() ? Clipboard.GetText() : "";
             case "clip.set": Clipboard.SetText(S("text")); return null;
+            case "log.write": { var lp = S("path"); var lt = S("text"); var ap = B("append"); await Task.Run(() => { var dir = Path.GetDirectoryName(lp); if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir); if (ap) File.AppendAllText(lp, lt); else File.WriteAllText(lp, lt); }); return null; }
             case "temp.write": { var n = S("name"); var t = S("text"); return await Task.Run(() => FileOps.WriteTemp(n, t)); }
         }
         throw new InvalidOperationException("Unknown method: " + method);

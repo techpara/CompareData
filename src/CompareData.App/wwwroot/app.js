@@ -136,6 +136,25 @@ const ICONS_MENU = {
   cmd: svg16('<rect x="1" y="2" width="14" height="12" fill="#111" stroke="#888"/><path d="M3 6l2.5 2L3 10M7 11h4" fill="none" stroke="#ddd" stroke-width="1.3"/>'),
   cut: svg16('<circle cx="4.5" cy="12" r="2.3" fill="none" stroke="#bbb" stroke-width="1.4"/><circle cx="11.5" cy="12" r="2.3" fill="none" stroke="#bbb" stroke-width="1.4"/><path d="M5.8 10.3L11 2M10.2 10.3L5 2" stroke="#bbb" stroke-width="1.4"/>'),
   paste: svg16('<rect x="2" y="2.5" width="10" height="12" rx="1" fill="#c9a25a"/><rect x="5" y="1" width="4" height="3" rx="1" fill="#888"/><rect x="6" y="6" width="8" height="9" fill="#eee" stroke="#889"/>'),
+  columns: svg16('<rect x="1" y="2" width="14" height="12" fill="none" stroke="#ccc"/><path d="M6 2v12M10.5 2v12M1 5h14" stroke="#ccc"/>'),
+  legend: svg16('<rect x="1" y="2" width="4" height="3" fill="#e5484d"/><rect x="1" y="6.5" width="4" height="3" fill="#a78bfa"/><rect x="1" y="11" width="4" height="3" fill="#ccc"/><path d="M7 3.5h8M7 8h8M7 12.5h8" stroke="#aaa" stroke-width="1.2"/>'),
+  log: svg16('<rect x="2" y="1" width="12" height="14" fill="#2a2a2a" stroke="#aaa"/><path d="M4.5 4.5h7M4.5 7.5h7M4.5 10.5h5" stroke="#6fcf97" stroke-width="1.2"/>'),
+  toolbar: svg16('<rect x="1" y="3" width="14" height="10" fill="none" stroke="#aaa"/><rect x="1" y="3" width="14" height="4" fill="#4a90e2"/><path d="M3.5 5h1.5M6.5 5h1.5M9.5 5h1.5" stroke="#fff" stroke-width="1.3"/>'),
+  expandAll: svg16('<path d="M2 3h12M2 8h12M2 13h12" stroke="#aaa" stroke-width="1.3"/><path d="M5 5.5 8 8.5 11 5.5M5 10.5 8 13.5 11 10.5" fill="none" stroke="#e8c06a" stroke-width="1.4"/>'),
+  collapseAll: svg16('<path d="M2 3h12M2 13h12" stroke="#aaa" stroke-width="1.3"/><path d="M5 6.5 8 3.5 11 6.5M5 9.5 8 12.5 11 9.5" fill="none" stroke="#e8c06a" stroke-width="1.4"/>'),
+  selAll: svg16('<path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="#ddd" stroke-width="2"/>'),
+  selFiles: svg16('<path d="M2.5 8.5l3.5 3.5 7-8" fill="none" stroke="#ddd" stroke-width="2"/><rect x="9" y="8" width="6" height="7.5" fill="#cfd8e8"/>'),
+  fullRefresh: svg16('<path d="M13.5 8a5.5 5.5 0 1 1-1.8-4.1M13.5 2.5v3.5H10" fill="none" stroke="#e5484d" stroke-width="1.8"/>'),
+  replace: svg16('<text x="0" y="8" font-size="8" font-weight="700" fill="#8ab4f8">ab</text><text x="6" y="15" font-size="8" font-weight="700" fill="#e8c06a">cd</text>'),
+  closeTab: svg16('<rect x="1.5" y="3" width="13" height="10" rx="1" fill="none" stroke="#aaa"/><path d="M1.5 6h13" stroke="#aaa"/><path d="M6 8.2l4 3.6M10 8.2l-4 3.6" stroke="#e5484d" stroke-width="1.5"/>'),
+  exit: svg16('<path d="M7 2H2v12h5" fill="none" stroke="#aaa" stroke-width="1.4"/><path d="M6 8h8.5M11.5 5l3 3-3 3" fill="none" stroke="#e5484d" stroke-width="1.7"/>'),
+  nextTab: svg16('<rect x="1" y="4" width="9" height="8" rx="1" fill="#4a4a4a" stroke="#888"/><path d="M9 8h6M12.5 5.5 15 8l-2.5 2.5" fill="none" stroke="#4aa3ff" stroke-width="1.6"/>'),
+  prevTab: svg16('<rect x="6" y="4" width="9" height="8" rx="1" fill="#4a4a4a" stroke="#888"/><path d="M7 8H1M3.5 5.5 1 8l2.5 2.5" fill="none" stroke="#4aa3ff" stroke-width="1.6"/>'),
+  home: svg16('<path d="M1.5 8 8 2l6.5 6v6.5h-4v-4h-5v4h-4z" fill="#e8c06a"/>'),
+  options: svg16('<circle cx="8" cy="8" r="2.3" fill="none" stroke="#ccc" stroke-width="1.5"/><path d="M8 1v2.4M8 12.6V15M1 8h2.4M12.6 8H15M3 3l1.7 1.7M11.3 11.3 13 13M13 3l-1.7 1.7M4.7 11.3 3 13" stroke="#ccc" stroke-width="1.6"/>'),
+  clearLeft: svg16('<rect x="1" y="2" width="6" height="12" fill="#4a90e2"/><rect x="9" y="2" width="6" height="12" fill="none" stroke="#888"/><path d="M2.3 6.5l3.4 3M5.7 6.5l-3.4 3" stroke="#fff" stroke-width="1.4"/>'),
+  keyboard: svg16('<rect x="0.5" y="3.5" width="15" height="9" rx="1.5" fill="none" stroke="#ccc"/><path d="M3 6.5h1M5.5 6.5h1M8 6.5h1M10.5 6.5h1M3 9h1M12 6.5h1M12 9h1M5.5 9h5" stroke="#ccc" stroke-width="1.3"/>'),
+  about: svg16('<circle cx="8" cy="8" r="6.5" fill="#3a78c9"/><path d="M8 7v4.5" stroke="#fff" stroke-width="1.8"/><circle cx="8" cy="4.6" r="1.1" fill="#fff"/>'),
   save: svg16('<rect x="1.5" y="1.5" width="13" height="13" rx="1" fill="#4a7fd0"/><rect x="4" y="1.5" width="8" height="5" fill="#eee"/><rect x="4" y="9" width="8" height="5.5" fill="#dfe8f6"/>'),
   props: svg16('<rect x="2" y="1" width="12" height="14" fill="#eee" stroke="#889"/><path d="M4.5 5h7M4.5 8h7M4.5 11h4" stroke="#4a90e2" stroke-width="1.3"/>'),
 };
@@ -280,12 +299,73 @@ const DEFAULTS = {
   escCloses: true, maxSessions: 100, maxMru: 15, largeButtons: true,
   excludes: '.git\\; .vs\\; bin\\; obj\\; node_modules\\; *.user; *.suo',
   folderMode: 'quick',
+  logSummary: true, logDetail: false, logWarning: true, logDebug: false, logMax: 100000, logFile: '',
   filterPresets: [
     { name: 'All files', mask: '' },
     { name: 'Code (skip build output)', mask: '.git\\; .vs\\; bin\\; obj\\; node_modules\\; packages\\; *.user; *.suo' },
     { name: 'My Defaults', mask: '.claude\\; .git\\; .gitlab\\; .vs\\; docs\\; packages\\; Tests\\; CustomControls\\' },
   ],
 };
+// ---------- Log panel: one message list shared by all views ----------
+// kinds: summary (one line per operation), detail (per file), warning (errors, stops), debug. Options → Tweaks → Log Panel picks which are kept.
+const Log = {
+  items: [], subs: new Set(),
+  on: (kind) => !!Settings.v['log' + kind[0].toUpperCase() + kind.slice(1)],
+  fmt(e) {
+    const d = e.t, p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}  ${e.text}`;
+  },
+  add(kind, text) {
+    if (!this.on(kind)) return;
+    const e = { t: new Date(), kind, text };
+    this.items.push(e);
+    const max = Math.max(100, +Settings.v.logMax || 100000);
+    if (this.items.length > max) this.items.splice(0, this.items.length - max);
+    for (const f of this.subs) f(e);
+    if (Settings.v.logFile) rpc.call('log.write', { path: Settings.v.logFile, text: this.fmt(e) + '\r\n', append: true }).catch(() => { });
+  },
+  clear() { this.items.length = 0; for (const f of this.subs) f(null); },
+  async saveAs() {
+    const path = await rpc.call('pickSaveFile', { initial: 'CompareData log.txt' });
+    if (!path) return;
+    try { await rpc.call('log.write', { path, text: this.items.map((e) => this.fmt(e)).join('\r\n') + '\r\n', append: false }); ui.toast('Log saved'); } catch (e) { ui.error(e); }
+  },
+};
+
+// The docked panel (folder view). Returns the element; it follows Log until removed from the page.
+function logPanel() {
+  const list = h('div', { class: 'lp-list vscroll' });
+  const grip = h('div', { class: 'lp-grip', title: 'Drag to resize' });
+  const btn = (art, title, fn) => h('button', { class: 'lp-btn', title, onclick: fn, html: ICONS_MENU[art] || art });
+  const side = h('div', { class: 'lp-side' },
+    btn('options', 'Log options (Tweaks)', () => Options.show('tweaks')),
+    btn('save', 'Save log to a file…', () => Log.saveAs()),
+    btn('del', 'Clear log', () => Log.clear()));
+  const el = h('div', { class: 'fc-log' }, grip, h('div', { class: 'lp-body' }, side, list));
+  const row = (e) => h('div', { class: 'lp-row ' + e.kind }, Log.fmt(e));
+  const MAXDOM = 1500;
+  const draw = () => { list.innerHTML = ''; for (const e of Log.items.slice(-MAXDOM)) list.append(row(e)); list.scrollTop = list.scrollHeight; };
+  const sub = (e) => {
+    if (!el.isConnected && el.__seen) { Log.subs.delete(sub); return; }
+    el.__seen = el.__seen || el.isConnected;
+    if (!e) { draw(); return; }
+    const stick = list.scrollTop + list.clientHeight >= list.scrollHeight - 30;
+    list.append(row(e));
+    while (list.children.length > MAXDOM) list.firstChild.remove();
+    if (stick) list.scrollTop = list.scrollHeight;
+  };
+  Log.subs.add(sub); draw();
+  let y0 = 0, h0 = 0;
+  grip.addEventListener('mousedown', (ev) => {
+    y0 = ev.clientY; h0 = el.offsetHeight; ev.preventDefault();
+    const mv = (m) => { el.style.height = Math.max(50, Math.min(window.innerHeight * 0.7, h0 + y0 - m.clientY)) + 'px'; };
+    const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); };
+    document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+  });
+  el.redraw = draw;
+  return el;
+}
+
 const Settings = {
   v: { ...DEFAULTS },
   async load() {
@@ -760,7 +840,7 @@ const App = {
     return on ? { style: v.backupStyle, folder: v.backupFolder } : null;
   },
   shortcuts() {
-    const rows = [['Ctrl+W', 'Close tab'], ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous tab'], ['F5', 'Refresh'], ['F8 or Ctrl+↓', 'Next difference'], ['Shift+F8 or Ctrl+↑', 'Previous difference'], ['F7', 'Text: Align With · Folder: Compare To'], ['F6', 'Folder: Align With'], ['Ctrl+R / Ctrl+L', 'Copy to right / left (section or selection)'], ['Click, Shift+click', 'Text: select lines (then Ctrl+C / X / V, Del, Ctrl+Shift+I / U)'],
+    const rows = [['Ctrl+W', 'Close tab'], ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous tab'], ['F5', 'Refresh'], ['Ctrl+F5', 'Full refresh (also forgets expanded folders and selection)'], ['F8 or Ctrl+↓', 'Next difference'], ['Shift+F8 or Ctrl+↑', 'Previous difference'], ['F7', 'Text: Align With · Folder: Compare To'], ['F6', 'Folder: Align With'], ['Ctrl+R / Ctrl+L', 'Copy to right / left (section or selection)'], ['Click, Shift+click', 'Text: select lines (then Ctrl+C / X / V, Del, Ctrl+Shift+I / U)'],
       ['Ctrl+S', 'Save edited text'], ['Ctrl+Z', 'Undo text edit'], ['Ctrl+F / F3', 'Find in text'], ['Double-click a line', 'Edit that line'], ['Alt+→ / Alt+←', 'Copy current difference to right / left'],
       ['Enter', 'Folder compare: open the selected files'], ['Ctrl+wheel, +/−, 0', 'Picture compare: zoom, fit']];
     ui.alert('Keyboard shortcuts', h('table', { style: { borderSpacing: '14px 4px' } }, ...rows.map(([k, d]) => h('tr', null, h('td', { style: { color: '#9a9a9a', whiteSpace: 'nowrap' } }, k), h('td', null, d)))));
@@ -771,21 +851,23 @@ const App = {
 function buildMenubar() {
   const menus = {
     Session: () => [
-      ...Object.keys(KIND).map((k) => ({ label: 'New ' + KIND[k].title, action: () => App.newCompare(k) })),
-      '-', { label: 'Home', action: () => Tabs.activate(Home) },
-      { label: 'Close tab', key: 'Ctrl+W', action: () => Tabs.close(Tabs.active) },
-      '-', { label: 'Exit', action: () => App.exit() }],
+      ...Object.keys(KIND).map((k) => ({ label: 'New ' + KIND[k].title, icon: icon(KIND[k].icon, 16), action: () => App.newCompare(k) })),
+      '-', { label: 'Home', icon: ICONS_MENU.home, action: () => Tabs.activate(Home) },
+      { label: 'Close tab', icon: ICONS_MENU.closeTab, key: 'Ctrl+W', action: () => Tabs.close(Tabs.active) },
+      '-', { label: 'Exit', icon: ICONS_MENU.exit, action: () => App.exit() }],
+    Edit: () => (Tabs.active && Tabs.active.editMenu) ? Tabs.active.editMenu() : [{ label: 'Nothing to edit in this view', disabled: true }],
+    Search: () => (Tabs.active && Tabs.active.searchMenu) ? Tabs.active.searchMenu() : [{ label: 'Nothing to search in this view', disabled: true }],
     View: () => [
       ...((Tabs.active && Tabs.active.viewMenu) ? [...Tabs.active.viewMenu(), '-'] : []),
-      { label: 'Next tab', key: 'Ctrl+Tab', action: () => Tabs.cycle(1) },
-      { label: 'Previous tab', key: 'Ctrl+Shift+Tab', action: () => Tabs.cycle(-1) },
-      { label: 'Refresh', key: 'F5', action: () => Tabs.active.reload && Tabs.active.reload() }],
+      { label: 'Next tab', icon: ICONS_MENU.nextTab, key: 'Ctrl+Tab', action: () => Tabs.cycle(1) },
+      { label: 'Previous tab', icon: ICONS_MENU.prevTab, key: 'Ctrl+Shift+Tab', action: () => Tabs.cycle(-1) },
+      { label: 'Refresh', icon: ICONS_MENU.refresh, key: 'F5', action: () => Tabs.active.reload && Tabs.active.reload() }],
     Tools: () => [
-      { label: 'Options…', action: () => App.options() },
-      { label: 'Clear the selected left side', action: async () => { await rpc.call('left.clear'); Home.refreshLeft(); ui.toast('Left side cleared'); } }],
+      { label: 'Options…', icon: ICONS_MENU.options, action: () => App.options() },
+      { label: 'Clear the selected left side', icon: ICONS_MENU.clearLeft, action: async () => { await rpc.call('left.clear'); Home.refreshLeft(); ui.toast('Left side cleared'); } }],
     Help: () => [
-      { label: 'Keyboard shortcuts', action: () => App.shortcuts() },
-      { label: 'About CompareData', action: () => ui.alert('CompareData', 'Compare folders, text, pictures and binary files side by side.\nSettings and sessions: %AppData%\\CompareData') }],
+      { label: 'Keyboard shortcuts', icon: ICONS_MENU.keyboard, action: () => App.shortcuts() },
+      { label: 'About CompareData', icon: ICONS_MENU.about, action: () => ui.alert('CompareData', 'Compare folders, text, pictures and binary files side by side.\nSettings and sessions: %AppData%\\CompareData') }],
   };
   const bar = $('#menubar');
   for (const [name, items] of Object.entries(menus)) {
@@ -809,6 +891,7 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); Tabs.cycle(e.shiftKey ? -1 : 1); return; }
   if (e.ctrlKey && (e.key === 'w' || e.key === 'W' || e.key === 'F4')) { e.preventDefault(); Tabs.close(v); return; }
   // Ctrl+R is "Copy to Right" in Folder Compare; F5 refreshes everywhere.
+  if (e.key === 'F5' && e.ctrlKey && v && v.fullRefresh) { e.preventDefault(); v.fullRefresh(); return; }
   if (e.key === 'F5' || (e.ctrlKey && (e.key === 'r' || e.key === 'R') && !(v && (v.kind === 'folder' || v.kind === 'text')))) { e.preventDefault(); v.reload && v.reload(); return; }
   if (v && v.onKey) v.onKey(e);
 });

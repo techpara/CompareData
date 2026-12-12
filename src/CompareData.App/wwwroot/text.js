@@ -268,6 +268,7 @@ Views.text = class TextView extends CompareView {
     if (hk0 && hk0.pin) cls.push('pin');
     if (idx != null && this.isolated[side].has(idx)) cls.push('iso');
     if (this.found && this.found.row === i) cls.push('found');
+    if (this.bms && this.bms.size && this.bms.has(this.bmKey(i))) cls.push('bm');
     row.className = cls.join(' ');
     const ln = h('span', { class: 'ln', style: { width: this.lnWidth + 'px' } }, idx == null ? '' : String(idx + 1));
     const tx = h('span', { class: 'tx' });
@@ -793,38 +794,184 @@ Views.text = class TextView extends CompareView {
     Tabs.render();
   }
 
-  // ---- find ----
-  showFind() {
-    const fb = this.findbar;
-    if (fb.style.display !== 'none') { $('input', fb).select(); return; }
-    fb.innerHTML = '';
-    const sel = Settings.v.findCurrentWord !== false ? (getSelection() || '').toString().split('\n')[0] : '';
-    const inp = h('input', { placeholder: 'Find in both sides', value: sel || this.lastFind || '' });
-    const count = h('span', { class: 'n' });
-    const go = (d) => this.find(inp.value, d, count);
-    inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') go(e.shiftKey ? -1 : 1); if (e.key === 'Escape') this.hideFind(); });
-    fb.append(h('span', { html: icon('find', 16) }), inp, h('button', { class: 'btn', onclick: () => go(-1) }, '▲'), h('button', { class: 'btn', onclick: () => go(1) }, '▼'), count, h('span', { style: { flex: 1 } }), h('button', { class: 'btn', onclick: () => this.hideFind() }, '×'));
-    fb.style.display = 'flex';
-    inp.focus(); inp.select();
+  // ---- find / replace ----
+  // Options and history are shared by all text views. Matches are searched in both sides, row by row (left before right).
+  fs() { return TextView.FS || (TextView.FS = { q: '', rq: '', re: false, cs: false, word: false, wrap: true, scope: 'both', hist: [], rhist: [] }); }
+  buildRe(g = true) {
+    const f = this.fs();
+    if (!f.q) return null;
+    try {
+      let src = f.re ? f.q : f.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (f.word) src = `\\b(?:${src})\\b`;
+      return new RegExp(src, (g ? 'g' : '') + (f.cs ? '' : 'i'));
+    } catch { return undefined; }
   }
-  hideFind() { this.findbar.style.display = 'none'; this.found = null; this.listL.refresh(); this.listR.refresh(); }
-  find(q, d, countEl) {
-    if (!q) return;
-    this.lastFind = q;
-    const ql = q.toLowerCase();
-    const hit = (i) => { const r = this.rows[i]; if (!r || r.sep) return false; return (r.l != null && this.S.left.lines[r.l].toLowerCase().includes(ql)) || (r.r != null && this.S.right.lines[r.r].toLowerCase().includes(ql)); };
-    let total = 0; for (let i = 0; i < this.rows.length; i++) if (hit(i)) total++;
-    const n = this.rows.length; let start = this.found ? this.found.row : this.caret;
-    for (let k = 1; k <= n; k++) {
-      const i = ((start + d * k) % n + n) % n;
-      if (hit(i)) {
-        this.found = { row: i }; this.caret = i;
-        this.listL.scrollTo(i); this.listL.refresh(); this.listR.refresh(); this.renderStatus();
-        if (countEl) countEl.textContent = `${total} matching line(s)`;
-        return;
+  // All matches in row order: { row, side, li, start, len, text }
+  occurrences(sides = ['left', 'right']) {
+    const re = this.buildRe(); if (!re) return re;
+    const out = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      const r = this.rows[i]; if (r.sep) continue;
+      for (const side of sides) {
+        const li = side === 'left' ? r.l : r.r; if (li == null) continue;
+        const line = this.S[side].lines[li]; re.lastIndex = 0; let m;
+        while ((m = re.exec(line))) { if (!m[0].length) { re.lastIndex++; continue; } out.push({ row: i, side, li, start: m.index, len: m[0].length, m }); }
       }
     }
-    if (countEl) countEl.textContent = 'Not found';
+    return out;
+  }
+  expandRepl(m, repl) {
+    if (!this.fs().re) return repl;
+    return repl.replace(/\$(\$|&|\d{1,2})/g, (x, t) => t === '$' ? '$' : t === '&' ? m[0] : (m[+t] ?? ''));
+  }
+  showFind(replace = false) {
+    const fb = this.findbar, f = this.fs();
+    const sel = Settings.v.findCurrentWord !== false ? (getSelection() || '').toString().split('\n')[0] : '';
+    if (fb.style.display !== 'none' && fb._replace === replace) { fb._inp.focus(); fb._inp.select(); return; }
+    fb._replace = replace;
+    fb.innerHTML = '';
+    const info = h('span', { class: 'n' });
+    const inp = fb._inp = h('input', { class: 'fi', placeholder: 'Find what (searches both sides)', value: sel || f.q, spellcheck: 'false' });
+    const rinp = h('input', { class: 'fi', placeholder: 'Replace with', value: f.rq, spellcheck: 'false' });
+    const hist = (input, key) => h('button', { class: 'ftog', title: 'History', onclick: (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      ui.menu(r.left - 200, r.bottom + 2, f[key].length ? f[key].map((t) => ({ label: t.length > 60 ? t.slice(0, 57) + '…' : t, action: () => { input.value = t; sync(); input.focus(); } })) : [{ label: '(no history)', disabled: true }]);
+    } }, '▾');
+    const tog = (k, label, title) => { const b = h('button', { class: 'ftog' + (f[k] ? ' on' : ''), title, onclick: () => { f[k] = !f[k]; b.classList.toggle('on', f[k]); this.found = null; update(); } }, label); return b; };
+    const sync = () => { f.q = inp.value; f.rq = rinp.value; };
+    const remember = (key, v) => { if (!v) return; const hs = f[key]; const i = hs.indexOf(v); if (i >= 0) hs.splice(i, 1); hs.unshift(v); if (hs.length > 20) hs.length = 20; };
+    const update = () => { sync(); const o = this.occurrences(); info.textContent = o === undefined ? 'Invalid regular expression' : !f.q ? '' : o && o.length ? `${o.length} match(es)` : 'Not found'; info.classList.toggle('bad', o === undefined || (!!f.q && o && !o.length)); };
+    const go = (d) => { sync(); remember('hist', f.q); this.findNext(d, info); };
+    inp.addEventListener('input', () => { this.found = null; update(); });
+    rinp.addEventListener('input', sync);
+    const keys = (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); if (e.target === rinp) { sync(); remember('rhist', f.rq); this.replaceOne(info); } else go(e.shiftKey ? -1 : 1); } if (e.key === 'Escape') this.hideFind(); if (e.key === 'F3') { e.preventDefault(); go(e.shiftKey ? -1 : 1); } };
+    inp.addEventListener('keydown', keys); rinp.addEventListener('keydown', keys);
+    const scope = h('select', { class: 'fsel', title: 'Where Replace / Replace All apply', onchange: (e) => { f.scope = e.target.value; } },
+      ...[['both', 'Both sides'], ['left', 'Left side'], ['right', 'Right side']].map(([v, l]) => h('option', { value: v, selected: f.scope === v ? true : null }, l)));
+    const r1 = h('div', { class: 'frow' }, h('span', { class: 'flb' }, h('span', { html: icon('find', 16) }), replace ? 'Find what' : ''), inp, hist(inp, 'hist'),
+      tog('re', '.*', 'Regular expression'), tog('cs', 'Aa', 'Match case'), tog('word', '|ab|', 'Whole word'), tog('wrap', '⟳', 'Wrap around'),
+      h('button', { class: 'btn', onclick: () => go(-1) }, 'Prev'), h('button', { class: 'btn', onclick: () => go(1) }, 'Next'), info,
+      h('span', { style: { flex: 1 } }), h('button', { class: 'btn', title: 'Close (Esc)', onclick: () => this.hideFind() }, '×'));
+    fb.append(r1);
+    if (replace) fb.append(h('div', { class: 'frow' }, h('span', { class: 'flb' }, 'Replace with'), rinp, hist(rinp, 'rhist'), scope,
+      h('button', { class: 'btn', onclick: () => { sync(); remember('rhist', f.rq); this.replaceOne(info); } }, 'Replace'),
+      h('button', { class: 'btn', onclick: () => { sync(); remember('rhist', f.rq); this.replaceAll(info); } }, 'Replace All')));
+    fb.style.display = 'flex';
+    update();
+    inp.focus(); inp.select();
+  }
+  hideFind() { this.findbar.style.display = 'none'; this.found = null; this.listL.refresh(); this.listR.refresh(); this.body.focus && this.body.focus(); }
+  // Next/previous match after the current one (or after the caret).
+  findNext(d, info) {
+    const f = this.fs(), occ = this.occurrences();
+    if (occ === undefined) { info && (info.textContent = 'Invalid regular expression'); return false; }
+    if (!occ || !occ.length) { info && (info.textContent = f.q ? 'Not found' : ''); if (info) info.classList.add('bad'); return false; }
+    const so = (x) => (x.side === 'left' ? 0 : 1);
+    const cmp = (a, b) => a.row - b.row || so(a) - so(b) || a.start - b.start;
+    const cur = this.found ? { row: this.found.row, side: this.found.side, start: this.found.start } : { row: this.caret, side: d > 0 ? 'left' : 'right', start: d > 0 ? -1 : 1e9 };
+    if (!this.found && this.caret < 0) cur.row = d > 0 ? -1 : this.rows.length;
+    let pick;
+    if (d > 0) pick = occ.find((o) => cmp(o, cur) > 0); else pick = [...occ].reverse().find((o) => cmp(o, cur) < 0);
+    let wrapped = false;
+    if (!pick) { if (!f.wrap) { info && (info.textContent = 'No more matches'); return false; } pick = d > 0 ? occ[0] : occ[occ.length - 1]; wrapped = true; }
+    this.found = { row: pick.row, side: pick.side, start: pick.start, len: pick.len };
+    this.selSide = pick.side; this.caret = pick.row;
+    this.listL.scrollTo(pick.row); this.listL.refresh(); this.listR.refresh(); this.renderStatus();
+    if (info) { info.classList.remove('bad'); const i = occ.indexOf(pick) + 1; info.textContent = `${i} of ${occ.length}${wrapped ? ' (wrapped)' : ''}`; }
+    return true;
+  }
+  replaceOne(info) {
+    const f = this.fs(), cur = this.found;
+    const sides = f.scope === 'both' ? ['left', 'right'] : [f.scope];
+    // Replace the highlighted match when it is in scope, then go on to the next one.
+    if (cur && sides.includes(cur.side)) {
+      const occ = this.occurrences([cur.side]);
+      const o = occ && occ.find((x) => x.row === cur.row && x.start === cur.start);
+      if (o) {
+        this.snapshot();
+        const L = this.S[o.side].lines, rep = this.expandRepl(o.m, f.rq).replace(/\r?\n/g, ' ');
+        L[o.li] = L[o.li].slice(0, o.start) + rep + L[o.li].slice(o.start + o.len);
+        this.S[o.side].dirty = true;
+        this.found = { row: cur.row, side: cur.side, start: o.start + rep.length - 1, len: 0 };
+        this.changed();
+        this.found = { row: cur.row, side: cur.side, start: o.start + rep.length - 1, len: 0 };
+      }
+    }
+    // The next match in scope.
+    for (let k = 0; k < 2; k++) {
+      if (!this.findNext(1, info)) return;
+      if (sides.includes(this.found.side)) return;
+    }
+  }
+  replaceAll(info) {
+    const f = this.fs(), re = this.buildRe();
+    if (re === undefined) { info.textContent = 'Invalid regular expression'; return; }
+    if (!re) return;
+    const sides = f.scope === 'both' ? ['left', 'right'] : [f.scope];
+    let n = 0; const changes = [];
+    for (const side of sides) {
+      const L = this.S[side].lines;
+      for (let i = 0; i < L.length; i++) {
+        re.lastIndex = 0;
+        const nl = L[i].replace(re, (...a) => { const m = a.slice(0, -2); if (!m[0].length) return m[0]; n++; return this.expandRepl(m, f.rq).replace(/\r?\n/g, ' '); });
+        if (nl !== L[i]) changes.push([side, i, nl]);
+      }
+    }
+    if (!changes.length) { info.textContent = 'Not found'; info.classList.add('bad'); return; }
+    this.snapshot();
+    for (const [side, i, nl] of changes) { this.S[side].lines[i] = nl; this.S[side].dirty = true; }
+    this.found = null;
+    this.changed();
+    info.classList.remove('bad'); info.textContent = `Replaced ${n} match(es)`;
+    ui.toast(`Replaced ${n} match(es) in ${changes.length} line(s)`);
+  }
+
+  // ---- bookmarks: keyed by the line of the row (left line, or right when the row is right-only) ----
+  bmKey(i) { const r = this.rows[i]; if (!r || r.sep) return null; return r.l != null ? 'l' + r.l : 'r' + r.r; }
+  toggleBookmark() { if (!this.bms) this.bms = new Set(); const k = this.bmKey(this.caret); if (!k) return; this.bms.has(k) ? this.bms.delete(k) : this.bms.add(k); this.listL.refresh(); this.listR.refresh(); }
+  bookmarkRows() { const out = []; if (!this.bms) return out; for (let i = 0; i < this.rows.length; i++) { const k = this.bmKey(i); if (k && this.bms.has(k)) out.push(i); } return out; }
+  gotoBookmark(d) {
+    const bm = this.bookmarkRows(); if (!bm.length) { ui.toast('No bookmarks'); return; }
+    const i = d > 0 ? (bm.find((x) => x > this.caret) ?? bm[0]) : ([...bm].reverse().find((x) => x < this.caret) ?? bm[bm.length - 1]);
+    this.caret = i; this.listL.scrollTo(i); this.listL.refresh(); this.listR.refresh(); this.renderStatus();
+  }
+  async gotoLine() {
+    const v = await ui.prompt('Go To Line', 'Line number (in the side with focus)', '');
+    const n = parseInt(v, 10); if (!n || n < 1) return;
+    const side = this.selSide === 'right' ? 'r' : 'l';
+    const i = this.rows.findIndex((r) => r[side] === n - 1);
+    if (i < 0) { ui.toast(`Line ${n} does not exist`, true); return; }
+    this.caret = i; this.listL.scrollTo(i); this.listL.refresh(); this.listR.refresh(); this.renderStatus();
+  }
+
+  searchMenu() {
+    const M = ICONS_MENU;
+    const bm = this.bookmarkRows();
+    return [
+      { label: 'Next Difference', key: 'F8', action: () => this.jump(1) },
+      { label: 'Previous Difference', key: 'Shift+F8', action: () => this.jump(-1) },
+      { label: 'Copy to Right and Open Next Difference', icon: M.copyRight, key: 'Ctrl+Alt+R', action: () => { this.copyHunk('r'); this.jump(1); } },
+      { label: 'Copy to Left and Open Next Difference', icon: M.copyLeft, key: 'Ctrl+Alt+L', action: () => { this.copyHunk('l'); this.jump(1); } },
+      '-',
+      { label: 'Find…', icon: icon('find', 16), key: 'Ctrl+F', action: () => this.showFind(false) },
+      { label: 'Replace…', icon: M.replace, key: 'Ctrl+H', action: () => this.showFind(true) },
+      { label: 'Find Next', key: 'F3', action: () => this.findAgain(1) },
+      { label: 'Find Previous', key: 'Shift+F3', action: () => this.findAgain(-1) },
+      '-',
+      { label: 'Go To…', key: 'Ctrl+G', action: () => this.gotoLine() },
+      '-',
+      { label: 'Toggle Bookmark', key: 'Ctrl+F2', action: () => this.toggleBookmark() },
+      { label: 'Next Bookmark', key: 'F2', action: () => this.gotoBookmark(1) },
+      { label: 'Previous Bookmark', key: 'Shift+F2', action: () => this.gotoBookmark(-1) },
+      { label: 'Go to Bookmark', disabled: !bm.length, sub: bm.slice(0, 30).map((i) => { const r = this.rows[i]; const t = (r.l != null ? this.S.left.lines[r.l] : this.S.right.lines[r.r]).trim(); return { label: `${(r.l ?? r.r) + 1}: ${t.slice(0, 50)}`, action: () => { this.caret = i; this.listL.scrollTo(i); this.listL.refresh(); this.listR.refresh(); this.renderStatus(); } }; }) },
+      { label: 'Clear Bookmarks', disabled: !bm.length, action: () => { this.bms.clear(); this.listL.refresh(); this.listR.refresh(); } },
+    ];
+  }
+  findAgain(d) {
+    const f = this.fs();
+    if (!f.q) { this.showFind(false); return; }
+    const info = this.findbar.style.display !== 'none' ? $('.n', this.findbar) : null;
+    if (!this.findNext(d, info) && !info) ui.toast(f.q ? 'Not found' : '', true);
   }
 
   onKey(e) {
@@ -851,14 +998,20 @@ Views.text = class TextView extends CompareView {
     else if (e.ctrlKey && !e.altKey && K === 'R') go(() => this.copyHunk('r'));
     else if (e.ctrlKey && K === 'S') go(() => this.save());
     else if (e.ctrlKey && K === 'Z') go(() => this.undo());
-    else if (e.ctrlKey && K === 'F') go(() => this.showFind());
+    else if (e.ctrlKey && K === 'F') go(() => this.showFind(false));
     else if (e.ctrlKey && K === 'D') go(() => this.selectSection(side));
     else if (e.ctrlKey && K === 'O') go(() => this.openFile(side));
     else if (e.ctrlKey && K === 'C' && this.selA >= 0 && !(getSelection() || '').toString()) go(() => this.copySel(side));
     else if (e.ctrlKey && K === 'X' && this.selA >= 0) go(() => this.cut(side));
     else if (e.ctrlKey && K === 'V') go(() => this.paste(side));
     else if (k === 'Delete' && this.selA >= 0) go(() => this.deleteSel(side));
-    else if (k === 'F3') go(() => { if (this.lastFind) this.find(this.lastFind, e.shiftKey ? -1 : 1, $('.n', this.findbar)); else this.showFind(); });
+    else if (k === 'F3') go(() => this.findAgain(e.shiftKey ? -1 : 1));
+    else if (e.ctrlKey && K === 'H') go(() => this.showFind(true));
+    else if (e.ctrlKey && K === 'G') go(() => this.gotoLine());
+    else if (k === 'F2' && e.ctrlKey) go(() => this.toggleBookmark());
+    else if (k === 'F2') go(() => this.gotoBookmark(e.shiftKey ? -1 : 1));
+    else if (e.altKey && e.ctrlKey && K === 'R') go(() => { this.copyHunk('r'); this.jump(1); });
+    else if (e.altKey && e.ctrlKey && K === 'L') go(() => { this.copyHunk('l'); this.jump(1); });
     else if (k === 'Escape' && this.alignFrom) { this.alignFrom = null; this.renderStatus(); }
     else if (k === 'Escape' && Settings.v.escCloses && !$('.edit', this.el)) { if (this.findbar.style.display !== 'none') this.hideFind(); else Tabs.close(this); }
     else if (k === 'Escape' && this.findbar.style.display !== 'none') this.hideFind();

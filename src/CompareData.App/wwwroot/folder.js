@@ -15,14 +15,40 @@ const FolderFilters = {
   leftOrphans: { label: 'Show Left Orphans', short: 'Left Orphans' },
   rightOrphans: { label: 'Show Right Orphans', short: 'Right Orphans' },
 };
-const FolderRules = { quick: 'Size + time', size: 'Size only', content: 'Content' };
+const FolderRules = { quick: 'Size + time', size: 'Size only', content: 'Content', custom: 'Custom' };
+
+// What "the same" means for a folder compare, plus its filters. The Rules button edits all of this (rulesdialog.js).
+const DEFAULT_RULES = {
+  size: true, time: true, tol: 2, dst: false, tz: false, attrs: [],
+  nameCase: false, unicode: true, extAlign: false, aligns: [],
+  contents: false, cmode: 'binary', skipSame: false, override: true,
+  expand: false, expandDiffs: false, skipHidden: false, followLinks: false, refresh: 0,
+  incFiles: '', incDirs: '', skipSystem: true, filters: [],
+};
+function splitMasks(v) { return String(v || '').split(/[;\n]/).map((x) => x.trim()).filter(Boolean); }
+// "*.htm" → /^(.*)\.htm$/i : the part matched by the first * must be the same on both sides.
+function maskRe(m) {
+  let first = true;
+  const body = m.trim().replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, () => { if (first) { first = false; return '(.*)'; } return '.*'; }).replace(/\?/g, '.');
+  return new RegExp('^' + body + '$', 'i');
+}
+function rulesFromMode(m) { return { ...DEFAULT_RULES, time: m === 'quick', contents: m === 'content', override: m !== 'content' }; }
 
 Views.folder = class FolderView extends CompareView {
   constructor(left, right) {
     super('folder', left, right);
     this.filter = 'all';
-    this.mode = Settings.v.folderMode;
+    this.rules = { ...rulesFromMode(Settings.v.folderMode), ...(Settings.v.folderRules || {}) };
     this.excludes = Settings.v.excludes;
+    this.desc = '';
+    this.noEdit = { l: false, r: false };    // "Disable editing" per side
+    const saved = Sessions.list.find((x) => x.kind === 'folder' && x.rules && (x.left || '').toLowerCase() === (left || '').toLowerCase() && (x.right || '').toLowerCase() === (right || '').toLowerCase());
+    if (saved) {
+      this.rules = { ...DEFAULT_RULES, ...saved.rules };
+      this.desc = saved.desc || '';
+      this.noEdit = { l: !!saved.noEdit?.l, r: !!saved.noEdit?.r };
+      if (typeof saved.excludes === 'string') this.excludes = saved.excludes;
+    }
     this.expanded = new Set();
     this.sel = new Set();
     this.anchor = null;
@@ -44,13 +70,13 @@ Views.folder = class FolderView extends CompareView {
     this.btn.sessions = tb.appendChild(toolbarDrop('sessions', 'Sessions', () => this.sessionsMenu(), 'Save or open sessions'));
     tb.append(toolbarSep());
     add('all', 'all', 'All', () => this.setFilter('all'), 'Show all');
-    // Split button: the main part applies the filter it shows; ▾ picks another (and it then shows that one).
+    // The whole button opens the filter list; the button then shows the chosen filter.
     this.diffPick = 'diffs';
-    this.btn.diffs = tb.appendChild(toolbarDrop(ICONS_MENU.diffs, 'Diffs', () => this.filterMenu(), 'Show differences (▾ for other filters)', () => this.setFilter(this.diffPick)));
+    this.btn.diffs = tb.appendChild(toolbarDrop(ICONS_MENU.diffs, 'Diffs', () => this.filterMenu(), 'Choose which differences to show'));
     add('same', 'same', 'Same', () => this.setFilter('same'), 'Show identical files');
     this.btn.structure = tb.appendChild(toolbarDrop(ICONS_MENU.structure, 'Structure', () => this.structureMenu(), 'How folders are compared'));
     add('minor', 'minor', 'Minor', () => this.toggleMinor(), 'Ignore unimportant differences (timestamp only)');
-    this.btn.rules = tb.appendChild(toolbarDrop('rules', 'Rules', () => this.rulesMenu(), 'When are two files the same?'));
+    add('rules', 'rules', 'Rules', () => this.rulesDialog(), 'Session Settings: when are two files the same, name filters, other filters…');
     tb.append(toolbarSep());
     add('expand', 'expand', 'Expand', () => this.expandAll(true), 'Expand all folders');
     add('collapse', 'collapse', 'Collapse', () => this.expandAll(false), 'Collapse all folders');
@@ -62,8 +88,9 @@ Views.folder = class FolderView extends CompareView {
     add('swap', 'swap', 'Swap', () => this.swap());
     add('refresh', 'refresh', 'Refresh', () => this.reload(), 'Compare again (F5)');
     tb.append(toolbarSep());
-    this.modeSel = h('select', { title: 'When are two files the same?', onchange: (e) => { this.mode = e.target.value; this.reload(); } },
-      h('option', { value: 'quick' }, 'Size + time'), h('option', { value: 'size' }, 'Size only'), h('option', { value: 'content' }, 'Content'));
+    this.modeSel = h('select', { title: 'When are two files the same?', onchange: (e) => { if (e.target.value !== 'custom') this.setMode(e.target.value); } },
+      h('option', { value: 'quick' }, 'Size + time'), h('option', { value: 'size' }, 'Size only'), h('option', { value: 'content' }, 'Content'),
+      h('option', { value: 'custom', disabled: true, hidden: true }, 'Custom'));
     this.modeSel.value = this.mode;
     this.exInput = h('input', { value: this.excludes, spellcheck: 'false', title: 'Names to skip, separated by ;  (end with \\ for folders only; * and ? allowed). Enter to apply.' });
     this.exInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { this.excludes = this.exInput.value; this.reload(); } });
@@ -82,9 +109,10 @@ Views.folder = class FolderView extends CompareView {
     this.body = h('div', { class: 'fc-body vscroll', tabindex: '0' });
     this.list = new VList(this.body, (i) => this.renderRow(i));
     this.status = h('div', { class: 'statusbar' });
-    this.logEl = h('div', { class: 'fc-log', style: { display: 'none' } });
+    this.logEl = logPanel();
+    this.progEl = h('div', { class: 'progbar', style: { display: 'none' } });
     this.bodyWrap = h('div', { style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative' } }, head, this.body);
-    this.el.append(tb, h('div', { class: 'paths' }, this.pl.el, this.pr.el), this.bodyWrap, this.logEl, this.status);
+    this.el.append(tb, h('div', { class: 'paths' }, this.pl.el, this.pr.el), this.bodyWrap, this.logEl, this.progEl, this.status);
     this.applyCols();
     this.body.addEventListener('keydown', (e) => this.key(e));
     this.updateButtons();
@@ -95,6 +123,9 @@ Views.folder = class FolderView extends CompareView {
   setPaths(l, r) { this.alignments = []; super.setPaths(l, r); }
   swap() { this.alignments = []; this.ignored.clear(); super.swap(); }
 
+  tooltip() { return super.tooltip() + (this.desc ? '\n' + this.desc : ''); }
+  touchSession() { this.session = Sessions.touch(this.kind, this.left, this.right, { rules: this.rules, desc: this.desc, noEdit: this.noEdit, excludes: this.excludes }); Tabs.render(); }
+
   focusPath() { setTimeout(() => this.pl.input.focus(), 0); }
 
   fillPresets() {
@@ -103,7 +134,7 @@ Views.folder = class FolderView extends CompareView {
     (Settings.v.filterPresets || []).forEach((p, i) => this.presetSel.append(h('option', { value: i }, p.name)));
     this.presetSel.value = '';
   }
-  onSettings() { this.fillPresets(); this.list.refresh(); }
+  onSettings() { this.fillPresets(); this.list.refresh(); this.logEl.redraw && this.logEl.redraw(); }
 
   setFilter(f) {
     this.filter = f;
@@ -112,7 +143,33 @@ Views.folder = class FolderView extends CompareView {
   }
   setStructure(v) { this.structure = v; this.flatten(); this.updateButtons(); }
   toggleMinor() { this.ignoreMinor = !this.ignoreMinor; this.flatten(); this.updateButtons(); }
-  setMode(m) { this.mode = m; this.modeSel.value = m; this.reload(); this.updateButtons(); }
+  // The simple modes of the toolbar box: each one is a preset of the rules.
+  get mode() {
+    const r = this.rules, d = DEFAULT_RULES;
+    const plain = !r.dst && !r.tz && !(r.attrs || []).length && +r.tol === d.tol && !r.skipSame;
+    if (plain && r.size && r.time && !r.contents) return 'quick';
+    if (plain && r.size && !r.time && !r.contents) return 'size';
+    if (plain && r.size && !r.time && r.contents && !r.override && r.cmode === 'binary') return 'content';
+    return 'custom';
+  }
+  setMode(m) {
+    Object.assign(this.rules, { size: true, time: m === 'quick', contents: m === 'content', override: m !== 'content', skipSame: false, cmode: 'binary', dst: false, tz: false, attrs: [], tol: 2 });
+    this.modeSel.value = this.mode; this.reload(); this.updateButtons();
+  }
+  // Two modified times count as equal (tolerance, daylight saving, time zone).
+  timeSame(dtMs) {
+    const r = this.rules, d = Math.abs(dtMs) / 1000, tol = +r.tol || 0;
+    if (d <= tol) return true;
+    if (r.dst && Math.abs(d - 3600) <= tol) return true;
+    if (r.tz) { const h = Math.round(d / 3600); if (h >= 1 && h <= 14 && Math.abs(d - h * 3600) <= tol) return true; }
+    return false;
+  }
+  rulesPayload() { return { ...this.rules, incFiles: splitMasks(this.rules.incFiles), incDirs: splitMasks(this.rules.incDirs) }; }
+  editable(side) {
+    if (!this.noEdit[side]) return true;
+    ui.toast(`The ${this.sideName(side)} side is set to "Disable editing" (Rules → Specs)`, true);
+    return false;
+  }
 
   filterItem(id) { return { label: FolderFilters[id].label, icon: ICONS_MENU[id], check: this.filter === id ? true : undefined, action: () => this.setFilter(id) }; }
   // The ▾ of the Diffs button: every filter except All and Same, which have their own buttons.
@@ -171,12 +228,12 @@ Views.folder = class FolderView extends CompareView {
       { label: 'Ignore Unimportant Differences', icon: ICONS_MENU.minor, check: this.ignoreMinor || undefined, action: () => this.toggleMinor() },
       { label: 'Suppress Filters', icon: ICONS_MENU.suppress, check: this.suppress || undefined, action: () => { this.suppress = !this.suppress; this.exField.classList.toggle('suppressed', this.suppress); this.reload(); } },
       '-',
-      { label: 'Columns', sub: [
+      { label: 'Columns', icon: ICONS_MENU.columns, sub: [
         { label: 'Size', check: this.cols.size || undefined, action: () => { this.cols.size = !this.cols.size; this.applyCols(); } },
         { label: 'Modified', check: this.cols.mod || undefined, action: () => { this.cols.mod = !this.cols.mod; this.applyCols(); } }] },
-      { label: 'Legend', key: 'Ctrl+Alt+L', action: () => this.legend() },
-      { label: 'Log', check: this.logEl.style.display !== 'none' || undefined, action: () => { this.logEl.style.display = this.logEl.style.display === 'none' ? '' : 'none'; } },
-      { label: 'Toolbar', check: this.tb.style.display !== 'none' || undefined, action: () => { this.tb.style.display = this.tb.style.display === 'none' ? '' : 'none'; } },
+      { label: 'Legend', icon: ICONS_MENU.legend, key: 'Ctrl+Alt+L', action: () => this.legend() },
+      { label: 'Log', icon: ICONS_MENU.log, check: this.logEl.style.display !== 'none' || undefined, action: () => { this.logEl.style.display = this.logEl.style.display === 'none' ? '' : 'none'; } },
+      { label: 'Toolbar', icon: ICONS_MENU.toolbar, check: this.tb.style.display !== 'none' || undefined, action: () => { this.tb.style.display = this.tb.style.display === 'none' ? '' : 'none'; } },
     ];
   }
 
@@ -200,39 +257,63 @@ Views.folder = class FolderView extends CompareView {
       ...row('', null, 'Struck-through names are marked "Ignored" (treated as same)')));
   }
 
-  log(text, err) {
-    const t = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
-    this.logEl.append(h('div', { class: err ? 'err' : '' }, `${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}  ${text}`));
-    this.logEl.scrollTop = this.logEl.scrollHeight;
-  }
+  // One line per operation (and warnings); logd() is the per-file detail that Options → Tweaks → Log Panel can switch on.
+  log(text, err) { Log.add(err ? 'warning' : 'summary', text); }
+  logd(text) { Log.add('detail', text); }
+  countItems(n) { let c = 0; for (const k of n.k || []) { c++; if (k.d) c += this.countItems(k); } return c; }
 
   async reload() {
     this.pl.set(this.left); this.pr.set(this.right);
     this.updateTitle();
     if (!this.left && !this.right) return;
     this.touchSession();
+    // A newer compare replaces a running one.
+    if (this.cur) this.cur.cancel();
     const job = uid();
-    const busy = busyOverlay(this.bodyWrap, 'Comparing folders…', () => rpc.call('cancel', { job }));
+    const cur = this.cur = { cancel: () => rpc.call('cancel', { job }).catch(() => { }) };
+    this.log(`Load comparison: ${this.left || ''} <-> ${this.right || ''}`);
+    const busy = this.progress('Comparing folders…', cur.cancel);
     const off = (d) => { if (d.job === job) busy.set(d.text); };
     rpc.on('progress', off);
     const t0 = performance.now();
     try {
       const res = await rpc.call('folders.compare', {
-        job, left: this.left, right: this.right, mode: this.mode,
+        job, left: this.left, right: this.right, mode: this.mode, rules: this.rulesPayload(), skipHidden: !!this.rules.skipHidden,
         excludes: this.suppress ? [] : this.excludes.split(/[;\n]/).map((s) => s.trim()).filter(Boolean),
       });
+      if (this.cur !== cur) return;
       this.root = res.root;
       this.elapsed = performance.now() - t0;
       this.prepare(this.root, null, '', -1);
       if (this.alignments && this.alignments.length) await this.applyAlignments();
+      await this.autoAlign();
+      this.modeSel.value = this.mode;
       this.flatten();
+      this.log(`Successfully compared ${this.countItems(this.root).toLocaleString()} items.  Completed in ${(this.elapsed / 1000).toFixed(1)} seconds.`);
+      this.firstExpand();
+      this.setupRefresh();
     } catch (e) {
-      if (e.message !== 'Cancelled') ui.error(e);
+      if (e.message !== 'Cancelled') { this.log(`Compare failed: ${e.message || e}`, true); ui.error(e); } else this.log('Comparison stopped.', true);
     } finally {
-      busy.close();
       rpc.off('progress', off);
+      if (this.cur === cur) { this.cur = null; busy.close(); }
     }
+  }
+
+  // Non-blocking progress strip above the status bar. Several can be active; the strip shows the newest.
+  // set(text, fraction?) updates it (no fraction = indeterminate); close() removes it.
+  progress(text, onCancel) {
+    const msg = h('span', { class: 'pm' }, ''), fill = h('div', { class: 'fill' }), track = h('div', { class: 'track ind' }, fill);
+    const stop = onCancel ? h('button', { class: 'btn', title: 'Stop', onclick: onCancel }, 'Stop') : null;
+    const row = h('div', { class: 'prow' }, h('span', { class: 'spinner' }), h('b', null, text), track, msg, stop);
+    this.progEl.append(row); this.progEl.style.display = '';
+    return {
+      set: (t, frac) => {
+        msg.textContent = t || '';
+        if (frac == null) track.classList.add('ind'); else { track.classList.remove('ind'); fill.style.width = Math.round(frac * 100) + '%'; }
+      },
+      close: () => { row.remove(); if (!this.progEl.children.length) this.progEl.style.display = 'none'; },
+    };
   }
 
   // Parent links and relative paths.
@@ -241,6 +322,50 @@ Views.folder = class FolderView extends CompareView {
     // Inside an aligned pair the two sides have different folder names: keep a path per side.
     if (parent && parent.relL !== undefined && parent.relR !== undefined) { n.relL = parent.relL + '\\' + n.n; n.relR = parent.relR + '\\' + (n.nr || n.n); }
     if (n.d && n.k) for (const k of n.k) this.prepare(k, n, rel ? rel + '\\' + k.n : k.n, depth + 1);
+  }
+
+  // ---- Rules: expand on load, automatic refresh, name alignment ----
+  firstExpand() {
+    if (!this.rules.expand || this._expanded) return;
+    this._expanded = true;
+    const walk = (n) => { for (const k of n.k || []) if (k.d) { if (!this.rules.expandDiffs || k.s !== '=') this.expanded.add(k.rel.toLowerCase()); walk(k); } };
+    walk(this.root); this.flatten();
+  }
+  setupRefresh() {
+    clearInterval(this._rt);
+    const min = +this.rules.refresh || 0;
+    if (min <= 0) return;
+    this._rt = setInterval(() => {
+      if (!this.el.isConnected) { clearInterval(this._rt); return; }
+      if (Tabs.active === this && !document.hidden) this.reload();
+    }, min * 60000);
+  }
+  // "Align filenames with different extensions" and the alignment overrides of the Rules → Misc tab.
+  async autoAlign() {
+    const r = this.rules;
+    const ovr = (r.aligns || []).filter((a) => a.l && a.r).map((a) => ({ l: maskRe(a.l), r: maskRe(a.r) }));
+    if (!r.extAlign && !ovr.length) return;
+    const base = (n) => n.replace(/\.[^.]*$/, '').toLowerCase();
+    const walk = async (dir) => {
+      const kids = dir.k || [];
+      const L = kids.filter((k) => k.s === '<'), R = kids.filter((k) => k.s === '>'), used = new Set(), pairs = [];
+      for (const l of L) {
+        let hit = null;
+        for (const o of ovr) {
+          const ml = o.l.exec(l.n); if (!ml) continue;
+          hit = R.find((x) => !used.has(x) && x.d === l.d && (() => { const mr = o.r.exec(x.n); return mr && (mr[1] || '').toLowerCase() === (ml[1] || '').toLowerCase(); })());
+          if (hit) break;
+        }
+        if (!hit && r.extAlign && !l.d) {
+          const same = R.filter((x) => !x.d && !used.has(x) && base(x.n) === base(l.n));
+          if (same.length === 1 && L.filter((x) => !x.d && base(x.n) === base(l.n)).length === 1) hit = same[0];
+        }
+        if (hit) { used.add(hit); pairs.push([l, hit]); }
+      }
+      for (const [l, x] of pairs) await this.merge(l, x);
+      for (const k of dir.k || []) if (k.d && k.k) await walk(k);
+    };
+    await walk(this.root);
   }
 
   // ---- Align With: pair a left item and a right item that have different names ----
@@ -258,16 +383,18 @@ Views.folder = class FolderView extends CompareView {
     const m = { n: L.n, nr: R.n, d: L.d, lt: L.lt, rt: R.rt, ls: L.ls, rs: R.rs, relL: L.rel, relR: R.rel };
     const fl = joinPath(this.left, L.rel), fr = joinPath(this.right, R.rel);
     if (L.d) {
-      const res = await rpc.call('folders.compare', { job: uid(), left: fl, right: fr, mode: this.mode,
+      const res = await rpc.call('folders.compare', { job: uid(), left: fl, right: fr, mode: this.mode, rules: this.rulesPayload(), skipHidden: !!this.rules.skipHidden,
         excludes: this.suppress ? [] : this.excludes.split(/[;\n]/).map((x) => x.trim()).filter(Boolean) });
       m.k = res.root.k || [];
       m.s = m.k.every((k) => k.s === '=') ? '=' : '!';
     } else {
-      const dt = (L.lt || 0) - (R.rt || 0);
-      if (Math.abs(dt) > 2000) m.nw = dt > 0 ? 'l' : 'r';
-      if (L.ls !== R.rs) m.s = '!';
-      else if (this.mode === 'content') m.s = await rpc.call('sameContent', { left: fl, right: fr }) ? '=' : '!';
-      else m.s = this.mode === 'size' || Math.abs(dt) <= 2000 ? '=' : '!';
+      const dt = (L.lt || 0) - (R.rt || 0), r = this.rules;
+      if (!this.timeSame(dt)) m.nw = dt > 0 ? 'l' : 'r';
+      const quick = (!r.size || L.ls === R.rs) && (!r.time || this.timeSame(dt));
+      if (!r.contents) m.s = quick ? '=' : '!';
+      else if (quick && r.skipSame) m.s = '=';
+      else if (!quick && !r.override) m.s = '!';
+      else m.s = L.ls === R.rs && await rpc.call('sameContent', { left: fl, right: fr }) ? '=' : '!';
     }
     const kids = parent.k;
     kids.splice(kids.indexOf(L), 1, m);
@@ -315,7 +442,7 @@ Views.folder = class FolderView extends CompareView {
   eff(n) {
     if (this.ignored.has(n.rel.toLowerCase())) return '=';
     if (n.d && n.k && (n.s === '!')) return n.k.every((k) => this.eff(k) === '=') ? '=' : '!';
-    if (this.ignoreMinor && !n.d && n.s === '!' && n.ls === n.rs && this.mode === 'quick') return '=';
+    if (this.ignoreMinor && !n.d && n.s === '!' && n.ls === n.rs && !this.rules.contents) return '=';
     return n.s;
   }
 
@@ -370,8 +497,8 @@ Views.folder = class FolderView extends CompareView {
       else if (l === r) { n.s = l.s; n.nw = l.nw; }
       else {
         const dt = n.lt - n.rt;
-        n.s = n.ls === n.rs && (this.mode !== 'quick' || Math.abs(dt) <= 2000) ? '=' : '!';
-        if (Math.abs(dt) > 2000) n.nw = dt > 0 ? 'l' : 'r';
+        n.s = (!this.rules.size || n.ls === n.rs) && (!this.rules.time || this.timeSame(dt)) ? '=' : '!';
+        if (!this.timeSame(dt)) n.nw = dt > 0 ? 'l' : 'r';
       }
       out.push(n);
     }
@@ -499,6 +626,33 @@ Views.folder = class FolderView extends CompareView {
     this.body.scrollTop = top;
   }
 
+  // ---- Edit menu: selection helpers and refresh ----
+  setSel(nodes) { this.sel.clear(); nodes.forEach((n) => this.sel.add(n.rel)); this.restyleSel(); this.renderStatus(); this.updateButtons(); }
+  selectAll(filesOnly) { this.setSel(filesOnly ? this.rows.filter((r) => !r.d) : this.rows); }
+  invertSel() { this.setSel(this.rows.filter((r) => !this.sel.has(r.rel))); }
+  selectWhere(pred) { this.setSel(this.rows.filter(pred)); }
+  fullRefresh() { this.expanded.clear(); this._expanded = false; this.sel.clear(); this.reload(); }
+  editMenu() {
+    const M = ICONS_MENU;
+    return [
+      { label: 'Expand All', icon: M.expandAll, action: () => this.expandAll(true) },
+      { label: 'Collapse All', icon: M.collapseAll, action: () => this.expandAll(false) },
+      '-',
+      { label: 'Select All', icon: M.selAll, key: 'Ctrl+A', action: () => this.selectAll(false) },
+      { label: 'Select All Files', icon: M.selFiles, key: 'Ctrl+Shift+A', action: () => this.selectAll(true) },
+      { label: 'Select Newer', sub: [
+        { label: 'Left Newer', action: () => this.selectWhere((n) => n.nw === 'l' && this.eff(n) === '!') },
+        { label: 'Right Newer', action: () => this.selectWhere((n) => n.nw === 'r' && this.eff(n) === '!') }] },
+      { label: 'Select Orphans', sub: [
+        { label: 'Left Orphans', action: () => this.selectWhere((n) => this.eff(n) === '<') },
+        { label: 'Right Orphans', action: () => this.selectWhere((n) => this.eff(n) === '>') }] },
+      { label: 'Invert Selection', action: () => this.invertSel() },
+      '-',
+      { label: 'Refresh', icon: M.refresh, key: 'F5', action: () => this.reload() },
+      { label: 'Full Refresh', icon: M.fullRefresh, key: 'Ctrl+F5', action: () => this.fullRefresh() },
+    ];
+  }
+
   expandAll(open) {
     if (!open) this.expanded.clear();
     else { if (this.root) this.mark(this.root); const walk = (n) => { for (const k of n.k || []) if (k.d && k.vis) { this.expanded.add(k.rel.toLowerCase()); walk(k); } }; if (this.root) walk(this.root); }
@@ -535,7 +689,7 @@ Views.folder = class FolderView extends CompareView {
       case 'Delete': e.preventDefault(); this.deleteMenu(); break;
       case 'F2': if (n) { e.preventDefault(); const sd = this.exists(n, this.ctxSide || 'l') ? (this.ctxSide || 'l') : (this.ctxSide === 'r' ? 'l' : 'r'); this.rename(n, sd); } break;
       case 'Insert': e.preventDefault(); this.newFolder(n, this.ctxSide || 'l'); break;
-      case 'a': case 'A': if (e.ctrlKey) { e.preventDefault(); this.rows.forEach((r) => this.sel.add(r.rel)); this.restyleSel(); this.renderStatus(); this.updateButtons(); } break;
+      case 'a': case 'A': if (e.ctrlKey) { e.preventDefault(); this.selectAll(e.shiftKey); } break;
     }
   }
 
@@ -652,6 +806,7 @@ Views.folder = class FolderView extends CompareView {
   // Copy (or move) the selected items from the other side to side `to`.
   async copy(to, { move = false } = {}) {
     const from = to === 'r' ? 'l' : 'r';
+    if (!this.editable(to) || (move && !this.editable(from))) return;
     const nodes = this.topLevel(this.selectedNodes()).filter((n) => this.exists(n, from));
     if (!nodes.length) return;
     const dstRoot = this.rootOf(to);
@@ -682,6 +837,7 @@ Views.folder = class FolderView extends CompareView {
   }
 
   async toFolder(side, move) {
+    if (move && !this.editable(side)) return;
     const nodes = this.topLevel(this.selectedNodes()).filter((n) => this.exists(n, side));
     if (!nodes.length) return;
     const dir = await rpc.call('pickFolder', { initial: this.rootOf(side) });
@@ -712,7 +868,8 @@ Views.folder = class FolderView extends CompareView {
   }
 
   async del(side) {
-    const sides = side === 'both' ? ['l', 'r'] : [side];
+    const sides = (side === 'both' ? ['l', 'r'] : [side]);
+    if (sides.some((x) => this.noEdit[x]) && !sides.every((x) => this.editable(x))) return;
     const items = [];
     for (const n of this.topLevel(this.selectedNodes()))
       for (const s of sides) if (this.exists(n, s)) items.push(this.full(s, n));
@@ -727,7 +884,7 @@ Views.folder = class FolderView extends CompareView {
   }
 
   async rename(n, side) {
-    if (!this.exists(n, side)) return;
+    if (!this.exists(n, side) || !this.editable(side)) return;
     const name = await ui.prompt(`Rename (${this.sideName(side)})`, 'New name', n.n);
     if (name == null || !name.trim() || name === n.n) return;
     await this.run('Rename', async () => {
@@ -841,13 +998,16 @@ Views.folder = class FolderView extends CompareView {
     for (const n of this.topLevel(nodes)) { if (n.d) files.push(...this.files(n).filter((f) => f.s !== '<' && f.s !== '>')); else files.push(n); }
     if (!files.length) return;
     let same = 0, diff = 0;
-    const busy = busyOverlay(this.bodyWrap, 'Comparing contents…');
+    const busy = this.progress('Comparing contents…', () => { stopped = true; });
+    let stopped = false;
     await this.run('Compare contents', async () => {
       let i = 0;
       for (const f of files) {
-        busy.set(`${++i} / ${files.length} — ${f.n}`);
+        if (stopped) break;
+        busy.set(`${++i} / ${files.length} — ${f.n}`, i / files.length);
         const eq = await rpc.call('sameContent', { left: this.full('l', f), right: this.full('r', f) });
         f.s = eq ? '=' : '!';
+        this.logd(`${eq ? 'Same' : 'Different'}: ${f.rel || f.n}`);
         if (f.relL === undefined) {
           // Update the folder summaries up the tree.
           for (let p = f.p; p && p.depth >= 0; p = p.p) if (p.s === '=' || p.s === '!') p.s = (p.k || []).some((k) => k.s !== '=') ? '!' : '=';
