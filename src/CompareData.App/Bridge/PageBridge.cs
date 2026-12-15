@@ -132,6 +132,7 @@ public sealed class PageBridge : IDisposable
             }
             case "cancel": if (_jobs.TryGetValue(S("job"), out var c)) c.Cancel(); return null;
 
+            case "xlsx.read": { var p = S("path"); return await Task.Run(() => XlsxReader.Read(p)); }
             case "text.read": { var p = S("path"); return await Task.Run(() => FileOps.ReadText(p)); }
             case "text.save":
             {

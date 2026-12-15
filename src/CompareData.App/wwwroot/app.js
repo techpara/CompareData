@@ -70,6 +70,8 @@ const ICONS = {
   browse: '<path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="none" stroke="currentColor" stroke-width="1.6"/>',
   reveal: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" stroke="currentColor" stroke-width="1.7" fill="none"/>',
   filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z" fill="none" stroke="#ddd" stroke-width="1.7"/>',
+  tblf: '<path d="M6 2h8l5 5v15H6z" fill="#d9d9d9"/><path d="M8 11h9M8 14.5h9M8 18h9M12 9v11" stroke="#3a8a5a" stroke-width="1.4"/>',
+  tablev: '<path d="M4 6h16v13H4zM4 11h16M4 15h16M10 6v13" fill="none" stroke="#ddd" stroke-width="1.6"/>',
   hexv: '<text x="12" y="16" text-anchor="middle" font-size="9" fill="#ddd" font-family="Consolas" font-weight="700">0x</text>',
   textv: '<path d="M5 6h14M5 10h14M5 14h10M5 18h12" stroke="#ddd" stroke-width="1.8"/>',
 };
@@ -80,12 +82,14 @@ const TILE_ICONS = {
   folder: `<svg viewBox="0 0 64 64"><path d="M4 14a4 4 0 0 1 4-4h16l5 5h27a4 4 0 0 1 4 4v33a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#d9a54e"/><path d="M4 22h56v30a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#f3cf80"/></svg>`,
   text: `<svg viewBox="0 0 64 64"><path d="M8 6h24l10 10v40H8z" fill="#e9e9e9"/><path d="M22 10h24l10 10v40H22z" fill="#fafafa" stroke="#bbb"/><path d="M27 28h24M27 34h24M27 40h20M27 46h24" stroke="#4a7fc0" stroke-width="2.2"/><path d="M27 34h24" stroke="#e05a5a" stroke-width="2.2"/></svg>`,
   picture: `<svg viewBox="0 0 64 64"><rect x="6" y="12" width="30" height="40" rx="2" fill="#fafafa"/><rect x="28" y="12" width="30" height="40" rx="2" fill="#fafafa" stroke="#bbb"/><path d="M31 46l8-11 6 7 5-6 6 10z" fill="#3a9a5a"/><circle cx="37" cy="23" r="4" fill="#e0a64a"/><path d="M9 46l8-11 6 7 3-3" fill="none" stroke="#3a9a5a" stroke-width="3"/></svg>`,
+  table: `<svg viewBox="0 0 64 64"><path d="M14 6h26l10 10v42H14z" fill="#fafafa" stroke="#bbb"/><path d="M20 28h24M20 36h24M20 44h24M32 24v26" stroke="#3a8a5a" stroke-width="2.2"/><rect x="33" y="36" width="11" height="8" fill="#e05a5a" opacity=".8"/></svg>`,
   hex: `<svg viewBox="0 0 64 64"><path d="M14 6h26l10 10v42H14z" fill="#fafafa" stroke="#bbb"/><text x="32" y="30" text-anchor="middle" font-size="11" font-family="Consolas" font-weight="700" fill="#3a6fb0">0101</text><text x="32" y="44" text-anchor="middle" font-size="11" font-family="Consolas" font-weight="700" fill="#e05a5a">1011</text></svg>`,
 };
 const KIND = {
   folder: { title: 'Folder Compare', icon: 'folder', pick: 'folder' },
   text: { title: 'Text Compare', icon: 'txtf', pick: 'file' },
   picture: { title: 'Picture Compare', icon: 'imgf', pick: 'file' },
+  table: { title: 'Table Compare', icon: 'tblf', pick: 'file' },
   hex: { title: 'Hex Compare', icon: 'hexf', pick: 'file' },
 };
 
@@ -686,7 +690,7 @@ const Home = {
     this.info = h('div', { class: 'sessinfo' });
     this.leftNote = h('div');
     const tiles = h('div', { class: 'tiles' });
-    for (const k of ['folder', 'text', 'picture', 'hex']) {
+    for (const k of ['folder', 'text', 'table', 'picture', 'hex']) {
       const t = h('div', { class: 'tile', title: `New ${KIND[k].title}`, onclick: () => App.newCompare(k), html: TILE_ICONS[k] }, h('span', null, KIND[k].title));
       Drops.add(t, (paths) => App.newCompare(k, paths[0], paths[1] || ''));
       tiles.append(t);
@@ -799,6 +803,7 @@ const Home = {
 };
 
 // ---------- app ----------
+const TABLE_EXT_RE = /\.(csv|tsv|tab|xlsx|xlsm)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|jfif|gif|bmp|webp|ico|svg|avif|tiff?|heic|heif|jxr|wdp|dds|cur)$/i;
 const App = {
   newCompare(kind, left = '', right = '') {
@@ -815,11 +820,12 @@ const App = {
     // File on one side and folder on the other: compare with the same-named file in the folder.
     if (L && R && L.exists && R.exists && L.isDir !== R.isDir) {
       if (L.isDir) left = joinPath(left, baseName(right)); else right = joinPath(right, baseName(left));
-      return { kind: IMAGE_EXT.test(left) ? 'picture' : (L.binary || R.binary) ? 'hex' : 'text', left, right };
+      return { kind: IMAGE_EXT.test(left) ? 'picture' : (TABLE_EXT_RE.test(left) || TABLE_EXT_RE.test(right)) ? 'table' : (L.binary || R.binary) ? 'hex' : 'text', left, right };
     }
     const dir = (L && L.exists && L.isDir) || (R && R.exists && R.isDir) || (!L?.exists && !R?.exists && any && any.isDir);
     if (dir) return { kind: 'folder', left, right };
     if (IMAGE_EXT.test(left || '') || IMAGE_EXT.test(right || '')) return { kind: 'picture', left, right };
+    if (TABLE_EXT_RE.test(left || '') || TABLE_EXT_RE.test(right || '')) return { kind: 'table', left, right };
     if ((L && L.binary) || (R && R.binary)) return { kind: 'hex', left, right };
     return { kind: 'text', left, right };
   },
@@ -833,7 +839,9 @@ const App = {
       return this.newCompare(kind, left, right);
     } catch (e) { ui.error(e); }
   },
-  openSession(s) { return this.openCompare(s.left, s.right, s.kind); },
+  // Sessions saved before Table Compare existed remember 'text' for CSV files: open those as a table.
+  sessionKind(kind, l, r) { return kind === 'text' && (TABLE_EXT_RE.test(l || '') || TABLE_EXT_RE.test(r || '')) ? 'table' : kind; },
+  openSession(s) { return this.openCompare(s.left, s.right, this.sessionKind(s.kind, s.left, s.right)); },
   openPaths(paths) {
     if (paths.length >= 2) this.openCompare(paths[0], paths[1]);
     else if (paths.length === 1) this.openCompare(paths[0], '');
@@ -935,7 +943,7 @@ async function start() {
   Home.render();
   Home.refreshLeft();
   document.body.classList.toggle('small-buttons', Settings.v.largeButtons === false);
-  if (Settings.v.restoreTabs) for (const t of Settings.v.lastTabs || []) if (Views[t.kind]) App.newCompare(t.kind, t.left, t.right);
+  if (Settings.v.restoreTabs) for (const t of Settings.v.lastTabs || []) if (Views[t.kind]) App.newCompare(App.sessionKind(t.kind, t.left, t.right), t.left, t.right);
   Tabs.started = true;
   rpc.call('ready').catch(() => { });
 }
