@@ -86,6 +86,9 @@ public sealed class PageBridge : IDisposable
     async Task<JsonNode?> Handle(string method, JsonObject a)
     {
         string S(string k) => (string?)a[k] ?? "";
+        // Paths inside archives (and an archive used as a folder) are mapped to their unpacked copy. Writes are refused there.
+        string P(string k) => Archives.Resolve(S(k), false);
+        string W(string k) { var v = S(k); Archives.ThrowIfInside(v); return v; }
         bool B(string k) => a[k] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
         long L(string k) => a[k] is JsonValue v && v.TryGetValue<double>(out var d) ? (long)d : 0;
 
@@ -111,64 +114,70 @@ public sealed class PageBridge : IDisposable
             case "left.set": LeftSide.Set(S("path")); return null;
             case "left.clear": LeftSide.Clear(); return null;
 
-            case "info": { var arr = a["paths"] as JsonArray ?? []; var ps = arr.Select(x => (string?)x ?? "").ToList(); return await Task.Run(() => FileOps.Info(ps)); }
-            case "list": { var p = S("path"); return await Task.Run(() => FileOps.List(p)); }
+            case "info": { var arr = a["paths"] as JsonArray ?? []; var ps = arr.Select(x => (string?)x ?? "").ToList(); return await Task.Run(() => Archives.Info(ps)); }
+            case "list": { var p = S("path"); return await Task.Run(() => Archives.IsInside(p) ? [] : FileOps.List(p)); }
 
             case "folders.compare":
             {
                 var job = S("job");
                 var cts = new CancellationTokenSource();
                 if (!string.IsNullOrEmpty(job)) _jobs[job] = cts;
+                var notes = new List<string>();
+                var prog = (string t) => Event("progress", new JsonObject { ["job"] = job, ["text"] = t });
+                var left = await Task.Run(() => Archives.Resolve(S("left"), true, prog, cts.Token, notes));
+                var right = await Task.Run(() => Archives.Resolve(S("right"), true, prog, cts.Token, notes));
                 var opts = new FolderCompare.Options(
-                    S("left"), S("right"), S("mode"),
+                    left, right, S("mode"),
                     (a["excludes"] as JsonArray ?? []).Select(x => (string?)x ?? "").Where(x => x.Trim().Length > 0).ToList(),
                     B("skipHidden"), a["rules"] as JsonObject);
                 try
                 {
-                    return await Task.Run(() => FolderCompare.Run(opts, cts.Token,
-                        text => Event("progress", new JsonObject { ["job"] = job, ["text"] = text })));
+                    var res = await Task.Run(() => FolderCompare.Run(opts, cts.Token, prog));
+                    if (notes.Count > 0) res["notes"] = new JsonArray(notes.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
+                    return res;
                 }
                 finally { _jobs.TryRemove(job, out _); }
             }
             case "cancel": if (_jobs.TryGetValue(S("job"), out var c)) c.Cancel(); return null;
 
-            case "xlsx.read": { var p = S("path"); return await Task.Run(() => XlsxReader.Read(p)); }
-            case "text.read": { var p = S("path"); return await Task.Run(() => FileOps.ReadText(p)); }
+            case "xlsx.read": { var p = P("path"); return await Task.Run(() => XlsxReader.Read(p)); }
+            case "text.read": { var p = P("path"); return await Task.Run(() => FileOps.ReadText(p)); }
             case "text.save":
             {
-                var p = S("path"); var t = S("text"); var enc = S("encoding"); var bom = B("bom"); var eol = S("eol");
+                var p = W("path"); var t = S("text"); var enc = S("encoding"); var bom = B("bom"); var eol = S("eol");
                 var bk = Backup(a);
                 return await Task.Run(() => { if (bk != null) FileOps.Backup(p, bk.Value.style, bk.Value.folder); return FileOps.SaveText(p, t, enc, bom, eol); });
             }
-            case "image.read": { var p = S("path"); return await Task.Run(() => FileOps.ReadImage(p)); }
-            case "bytes.read": { var p = S("path"); var off = L("offset"); var n = (int)L("count"); return await Task.Run(() => FileOps.ReadBytes(p, off, n)); }
+            case "image.read": { var p = P("path"); return await Task.Run(() => FileOps.ReadImage(p)); }
+            case "bytes.read": { var p = P("path"); var off = L("offset"); var n = (int)L("count"); return await Task.Run(() => FileOps.ReadBytes(p, off, n)); }
             case "bytes.diff":
             {
-                var l = S("left"); var r = S("right");
+                var l = P("left"); var r = P("right");
                 return await Task.Run(() => FileOps.ByteRanges(l, r));
             }
 
-            case "copy": { var s = S("src"); var d = S("dst"); var bk = Backup(a); await Task.Run(() => FileOps.Copy(s, d, bk)); return null; }
-            case "openWithCmd": FileOps.RunCommand(S("cmd"), S("path")); return null;
-            case "recycle": { var p = S("path"); await Task.Run(() => FileOps.Recycle(p)); return null; }
-            case "reveal": FileOps.Reveal(S("path")); return null;
-            case "open": FileOps.OpenPath(S("path")); return null;
-            case "openWith": FileOps.OpenWith(S("path")); return null;
-            case "rename": { var p = S("path"); var n = S("name"); return await Task.Run(() => FileOps.Rename(p, n)); }
-            case "attrs.get": { var p = S("path"); return await Task.Run(() => FileOps.GetAttrs(p)); }
+            case "copy": { var s = P("src"); var d = W("dst"); var bk = Backup(a); await Task.Run(() => FileOps.Copy(s, d, bk)); return null; }
+            case "openWithCmd": FileOps.RunCommand(S("cmd"), P("path")); return null;
+            case "recycle": { var p = W("path"); await Task.Run(() => FileOps.Recycle(p)); return null; }
+            case "reveal": FileOps.Reveal(Archives.Outer(S("path"))); return null;
+            case "open": FileOps.OpenPath(P("path")); return null;
+            case "openWith": FileOps.OpenWith(P("path")); return null;
+            case "rename": { var p = W("path"); var n = S("name"); return await Task.Run(() => FileOps.Rename(p, n)); }
+            case "attrs.get": { var p = P("path"); return await Task.Run(() => FileOps.GetAttrs(p)); }
             case "attrs.set":
             {
-                var p = S("path"); bool? F(string k) => a[k] is JsonValue v && v.TryGetValue<bool>(out var x) ? x : null;
+                var p = W("path"); bool? F(string k) => a[k] is JsonValue v && v.TryGetValue<bool>(out var x) ? x : null;
                 var ro = F("readOnly"); var hi = F("hidden"); var sy = F("system"); var ar = F("archive"); var rec = B("recurse");
                 await Task.Run(() => FileOps.SetAttrs(p, ro, hi, sy, ar, rec)); return null;
             }
-            case "touch": { var p = S("path"); var t = L("time"); var rec = B("recurse"); await Task.Run(() => FileOps.Touch(p, t, rec)); return null; }
-            case "mkdir": { var p = S("path"); await Task.Run(() => FileOps.NewFolder(p)); return null; }
-            case "sameContent": { var l = S("left"); var r = S("right"); return await Task.Run(() => FileOps.SameContent(l, r)); }
-            case "properties": FileOps.Properties(S("path")); return null;
-            case "cmdHere": FileOps.CommandPrompt(S("path")); return null;
+            case "touch": { var p = W("path"); var t = L("time"); var rec = B("recurse"); await Task.Run(() => FileOps.Touch(p, t, rec)); return null; }
+            case "mkdir": { var p = W("path"); await Task.Run(() => FileOps.NewFolder(p)); return null; }
+            case "sameContent": { var l = P("left"); var r = P("right"); return await Task.Run(() => FileOps.SameContent(l, r)); }
+            case "properties": FileOps.Properties(P("path")); return null;
+            case "cmdHere": FileOps.CommandPrompt(P("path")); return null;
 
             case "pickFile": return PickFile(S("initial"));
+            case "pickArchive": return PickArchive(S("initial"));
             case "pickFolder": return PickFolder(S("initial"));
             case "pickSaveFile": return PickSaveFile(S("initial"));
             case "clip.get": return Clipboard.ContainsText() ? Clipboard.GetText() : "";
@@ -188,6 +197,18 @@ public sealed class PageBridge : IDisposable
     string? PickFile(string initial)
     {
         var d = new Microsoft.Win32.OpenFileDialog { CheckFileExists = true };
+        var dir = FileOps.ExistingDir(initial);
+        if (dir != null) d.InitialDirectory = dir;
+        return d.ShowDialog(_win) == true ? d.FileName : null;
+    }
+
+    string? PickArchive(string initial)
+    {
+        var d = new Microsoft.Win32.OpenFileDialog
+        {
+            CheckFileExists = true,
+            Filter = "Archives (zip, 7z, rar, tar, tgz, jar, docx, xlsx...)|*.zip;*.7z;*.rar;*.tar;*.tgz;*.gz;*.bz2;*.xz;*.tbz2;*.txz;*.jar;*.war;*.apk;*.nupkg;*.vsix;*.whl;*.epub;*.docx;*.xlsx;*.pptx;*.odt;*.ods;*.odp|All files|*.*",
+        };
         var dir = FileOps.ExistingDir(initial);
         if (dir != null) d.InitialDirectory = dir;
         return d.ShowDialog(_win) == true ? d.FileName : null;

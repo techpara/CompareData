@@ -31,6 +31,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
   </ItemGroup>
 
 </Project>

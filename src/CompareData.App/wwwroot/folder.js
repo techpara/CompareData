@@ -165,8 +165,12 @@ Views.folder = class FolderView extends CompareView {
     return false;
   }
   rulesPayload() { return { ...this.rules, incFiles: splitMasks(this.rules.incFiles), incDirs: splitMasks(this.rules.incDirs) }; }
+  // An archive side is always read-only; otherwise it follows "Disable editing".
+  isArchive(side) { return ARCHIVE_PATH_RE.test(this[side === 'l' ? 'left' : 'right'] || ''); }
+  locked(side) { return this.noEdit[side] || this.isArchive(side); }
   editable(side) {
-    if (!this.noEdit[side]) return true;
+    if (!this.locked(side)) return true;
+    if (this.isArchive(side)) { ui.toast(`The ${this.sideName(side)} side is an archive, which is read-only. Copy items out of it instead.`, true); return false; }
     ui.toast(`The ${this.sideName(side)} side is set to "Disable editing" (Rules → Specs)`, true);
     return false;
   }
@@ -283,6 +287,7 @@ Views.folder = class FolderView extends CompareView {
       });
       if (this.cur !== cur) return;
       this.root = res.root;
+      for (const note of res.notes || []) { this.log(note, true); ui.toast(note, true); }
       this.elapsed = performance.now() - t0;
       this.prepare(this.root, null, '', -1);
       if (this.alignments && this.alignments.length) await this.applyAlignments();
@@ -746,6 +751,7 @@ Views.folder = class FolderView extends CompareView {
         { label: isFile ? 'Default application' : 'Open folder', icon: M.open, disabled: !here, action: () => rpc.call('open', { path }) },
         both ? '-' : null,
         both ? { label: 'Text Compare', icon: M.text, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'text') } : null,
+        both && ZIPLIKE_EXT_RE.test(n.n) ? { label: 'Compare as Archive', icon: M.structure, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'folder') } : null,
         both ? { label: 'Hex Compare', icon: M.hex, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'hex') } : null,
         both && IMAGE_EXT.test(n.n) ? { label: 'Picture Compare', icon: M.picture, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'picture') } : null,
         n.d && n.s !== '<' && n.s !== '>' ? { label: 'Folder Compare (new tab)', icon: M.structure, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'folder') } : null,
@@ -871,7 +877,7 @@ Views.folder = class FolderView extends CompareView {
 
   async del(side) {
     const sides = (side === 'both' ? ['l', 'r'] : [side]);
-    if (sides.some((x) => this.noEdit[x]) && !sides.every((x) => this.editable(x))) return;
+    if (sides.some((x) => this.locked(x)) && !sides.every((x) => this.editable(x))) return;
     const items = [];
     for (const n of this.topLevel(this.selectedNodes()))
       for (const s of sides) if (this.exists(n, s)) items.push(this.full(s, n));

@@ -565,9 +565,15 @@ function makePathBar(view, side, pick) {
       if (p) view.setPath(side, p);
     } catch (e) { ui.error(e); }
   } });
+  const archive = pick === 'folder' ? h('div', { class: 'ibtn', title: 'Open an archive (zip, 7z, rar, tar, docx, xlsx…) as a folder', html: icon('file', 16), onclick: async () => {
+    try {
+      const p = await rpc.call('pickArchive', { initial: view[side] || view[side === 'left' ? 'right' : 'left'] || '' });
+      if (p) view.setPath(side, p);
+    } catch (e) { ui.error(e); }
+  } }) : null;
   const reveal = h('div', { class: 'ibtn', title: 'Show in Explorer', html: icon('reveal', 16), onclick: () => view[side] && rpc.call('reveal', { path: view[side] }) });
   const info = h('div', { class: 'info' });
-  const el = h('div', { class: 'pathbar' }, h('div', { class: 'row' }, input, dl, save, browse, reveal), info);
+  const el = h('div', { class: 'pathbar' }, h('div', { class: 'row' }, input, dl, save, browse, archive, reveal), info);
   Drops.add(el, (paths) => {
     if (paths.length >= 2) { view.setPaths(paths[0], paths[1]); return; }
     view.setPath(side, paths[0]);
@@ -804,6 +810,10 @@ const Home = {
 
 // ---------- app ----------
 const TABLE_EXT_RE = /\.(csv|tsv|tab|xlsx|xlsm)$/i;
+// Archives open as folders (read-only). Office files are zips too, but compare as tables/text unless opened "as archive".
+const ARCHIVE_EXT_RE = /\.(zip|7z|rar|tar|tgz|tbz2?|txz|tar\.(gz|bz2|xz)|jar|war|ear|apk|nupkg|vsix|whl|epub|aar)$/i;
+const ZIPLIKE_EXT_RE = /\.(zip|jar|war|ear|apk|nupkg|vsix|whl|epub|aar|docx|docm|dotx|xlsx|xlsm|xltx|pptx|pptm|potx|odt|ods|odp|odg)$/i;
+const ARCHIVE_PATH_RE = new RegExp(ZIPLIKE_EXT_RE.source.replace(/\$$/, '(?:[\\\\/]|$)'), 'i');   // a path that is, or lies inside, an archive
 const IMAGE_EXT = /\.(png|jpe?g|jfif|gif|bmp|webp|ico|svg|avif|tiff?|heic|heif|jxr|wdp|dds|cur)$/i;
 const App = {
   newCompare(kind, left = '', right = '') {
