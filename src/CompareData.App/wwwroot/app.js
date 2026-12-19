@@ -88,6 +88,7 @@ const icon = (name, size = 18) => `<svg viewBox="0 0 24 24" width="${size}" heig
 // Big tile icons (home screen).
 const TILE_ICONS = {
   folder: `<svg viewBox="0 0 64 64"><path d="M4 14a4 4 0 0 1 4-4h16l5 5h27a4 4 0 0 1 4 4v33a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#d9a54e"/><path d="M4 22h56v30a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#f3cf80"/></svg>`,
+  sync: `<svg viewBox="0 0 64 64"><path d="M4 14a4 4 0 0 1 4-4h16l5 5h27a4 4 0 0 1 4 4v33a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#d9a54e"/><path d="M4 22h56v30a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#f3cf80"/><circle cx="38" cy="40" r="15" fill="#fafafa" stroke="#8f6be8" stroke-width="1.5"/><path d="M29 38a9 9 0 0 1 15-4M47 42a9 9 0 0 1-15 4" fill="none" stroke="#8f6be8" stroke-width="3"/><path d="M45 29v7h-7M31 51v-7h7" fill="none" stroke="#8f6be8" stroke-width="3"/></svg>`,
   text: `<svg viewBox="0 0 64 64"><path d="M8 6h24l10 10v40H8z" fill="#e9e9e9"/><path d="M22 10h24l10 10v40H22z" fill="#fafafa" stroke="#bbb"/><path d="M27 28h24M27 34h24M27 40h20M27 46h24" stroke="#4a7fc0" stroke-width="2.2"/><path d="M27 34h24" stroke="#e05a5a" stroke-width="2.2"/></svg>`,
   picture: `<svg viewBox="0 0 64 64"><rect x="6" y="12" width="30" height="40" rx="2" fill="#fafafa"/><rect x="28" y="12" width="30" height="40" rx="2" fill="#fafafa" stroke="#bbb"/><path d="M31 46l8-11 6 7 5-6 6 10z" fill="#3a9a5a"/><circle cx="37" cy="23" r="4" fill="#e0a64a"/><path d="M9 46l8-11 6 7 3-3" fill="none" stroke="#3a9a5a" stroke-width="3"/></svg>`,
   table: `<svg viewBox="0 0 64 64"><path d="M14 6h26l10 10v42H14z" fill="#fafafa" stroke="#bbb"/><path d="M20 28h24M20 36h24M20 44h24M32 24v26" stroke="#3a8a5a" stroke-width="2.2"/><rect x="33" y="36" width="11" height="8" fill="#e05a5a" opacity=".8"/></svg>`,
@@ -98,6 +99,7 @@ const TILE_ICONS = {
 const KIND = {
   merge: { title: 'Merge', icon: 'mrgf', pick: 'file' },
   folder: { title: 'Folder Compare', icon: 'folder', pick: 'folder' },
+  sync: { title: 'Folder Sync', icon: 'folder', pick: 'folder' },
   text: { title: 'Text Compare', icon: 'txtf', pick: 'file' },
   picture: { title: 'Picture Compare', icon: 'imgf', pick: 'file' },
   table: { title: 'Table Compare', icon: 'tblf', pick: 'file' },
@@ -712,7 +714,7 @@ const Home = {
     this.info = h('div', { class: 'sessinfo' });
     this.leftNote = h('div');
     const tiles = h('div', { class: 'tiles' });
-    for (const k of ['folder', 'text', 'merge', 'table', 'data', 'picture', 'hex']) {
+    for (const k of ['folder', 'sync', 'text', 'merge', 'table', 'data', 'picture', 'hex']) {
       const t = h('div', { class: 'tile', title: `New ${KIND[k].title}`, onclick: () => App.newCompare(k), html: TILE_ICONS[k] }, h('span', null, KIND[k].title));
       Drops.add(t, (paths) => App.newCompare(k, paths[0], paths[1] || '', { base: paths[2] || '' }));
       tiles.append(t);
@@ -958,7 +960,7 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && (e.key === 'w' || e.key === 'W' || e.key === 'F4')) { e.preventDefault(); Tabs.close(v); return; }
   // Ctrl+R is "Copy to Right" in Folder Compare; F5 refreshes everywhere.
   if (e.key === 'F5' && e.ctrlKey && v && v.fullRefresh) { e.preventDefault(); v.fullRefresh(); return; }
-  if (e.key === 'F5' || (e.ctrlKey && (e.key === 'r' || e.key === 'R') && !(v && (v.kind === 'folder' || v.kind === 'text')))) { e.preventDefault(); v.reload && v.reload(); return; }
+  if (e.key === 'F5' || (e.ctrlKey && (e.key === 'r' || e.key === 'R') && !(v && (v.kind === 'folder' || v.kind === 'sync' || v.kind === 'text')))) { e.preventDefault(); v.reload && v.reload(); return; }
   if (v && v.onKey) v.onKey(e);
 });
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input,textarea')) e.preventDefault(); });

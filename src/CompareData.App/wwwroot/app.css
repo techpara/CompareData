@@ -441,3 +441,14 @@ input[type=datetime-local] { background: #1f1f1f; color: var(--fg, #ddd); border
 .mg-orow.o-L { background: var(--bluebg); } .mg-orow.o-R { background: #1f3a2a; } .mg-orow.o-B { background: #2f2a46; }
 .mg-orow.o-O { background: #2e2a22; } .mg-orow.o-E { background: #3a3320; } .mg-orow.o-X { background: var(--redbg); }
 .mg-orow.ph { font-style: italic; color: #ffb3b6; }
+
+/* Folder Sync operations bar */
+.sy-bar { display: flex; gap: 18px; align-items: flex-start; padding: 8px 10px; background: var(--bg2); border-bottom: 1px solid #1e1e1e; flex: none; }
+.sy-col { display: flex; flex-direction: column; gap: 4px; min-width: 260px; }
+.sy-col.sy-grow { flex: 1; min-width: 0; }
+.sy-col label { color: var(--dim); font-size: 12px; }
+.sy-desc { color: var(--dim); font-size: 12px; max-width: 360px; }
+.sy-plan { font-size: 12px; line-height: 1.6; }
+.sy-done { color: var(--dim); }
+.sy-go { align-self: stretch; min-width: 90px; font-weight: 600; }
+.sy-go:disabled { opacity: .45; }

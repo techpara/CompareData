@@ -35,14 +35,14 @@ function maskRe(m) {
 function rulesFromMode(m) { return { ...DEFAULT_RULES, time: m === 'quick', contents: m === 'content', override: m !== 'content' }; }
 
 Views.folder = class FolderView extends CompareView {
-  constructor(left, right) {
-    super('folder', left, right);
+  constructor(left, right, extra, kind = 'folder') {
+    super(kind, left, right);
     this.filter = 'all';
     this.rules = { ...rulesFromMode(Settings.v.folderMode), ...(Settings.v.folderRules || {}) };
     this.excludes = Settings.v.excludes;
     this.desc = '';
     this.noEdit = { l: false, r: false };    // "Disable editing" per side
-    const saved = Sessions.list.find((x) => x.kind === 'folder' && x.rules && (x.left || '').toLowerCase() === (left || '').toLowerCase() && (x.right || '').toLowerCase() === (right || '').toLowerCase());
+    const saved = Sessions.list.find((x) => x.kind === this.kind && x.rules && (x.left || '').toLowerCase() === (left || '').toLowerCase() && (x.right || '').toLowerCase() === (right || '').toLowerCase());
     if (saved) {
       this.rules = { ...DEFAULT_RULES, ...saved.rules };
       this.desc = saved.desc || '';
@@ -1045,9 +1045,9 @@ Views.folder = class FolderView extends CompareView {
     this.flatten();
   }
 
-  // Synchronize the selection (or everything when nothing is selected).
-  async sync(kind) {
-    const scope = this.selectedNodes().length ? this.topLevel(this.selectedNodes()) : (this.root ? this.root.k || [] : []);
+  // What a synchronization would do. Returns { ops, skipped, newer }: skipped = files that differ but
+  // have no clear newer side (left alone by the Update modes), newer = copies that overwrite a newer file.
+  syncPlan(kind, scope) {
     const leaves = [];
     const walk = (n) => {
       if (n.d && n.s !== '<' && n.s !== '>') (n.k || []).forEach(walk);
@@ -1055,35 +1055,138 @@ Views.folder = class FolderView extends CompareView {
     };
     scope.forEach(walk);
     const ops = [];   // { op: 'copy'|'recycle', from, n }
+    let skipped = 0, newer = 0;
     const toR = kind === 'updR' || kind === 'updB' || kind === 'mirR';
     const toL = kind === 'updL' || kind === 'updB' || kind === 'mirL';
     for (const n of leaves) {
       const e = this.eff(n);
       if (e === '=') continue;
-      if (toR && (e === '<' || (e === '!' && (kind === 'mirR' || n.nw === 'l')))) ops.push({ op: 'copy', from: 'l', n });
-      else if (toL && (e === '>' || (e === '!' && (kind === 'mirL' || n.nw === 'r')))) ops.push({ op: 'copy', from: 'r', n });
+      if (toR && (e === '<' || (e === '!' && (kind === 'mirR' || n.nw === 'l')))) { ops.push({ op: 'copy', from: 'l', n }); if (e === '!' && n.nw === 'r') newer++; }
+      else if (toL && (e === '>' || (e === '!' && (kind === 'mirL' || n.nw === 'r')))) { ops.push({ op: 'copy', from: 'r', n }); if (e === '!' && n.nw === 'l') newer++; }
+      else if (e === '!' && !n.d) skipped++;
       if (kind === 'mirR' && e === '>') ops.push({ op: 'recycle', side: 'r', n });
       if (kind === 'mirL' && e === '<') ops.push({ op: 'recycle', side: 'l', n });
     }
-    if (!ops.length) { ui.toast('Nothing to synchronize'); return; }
+    return { ops, skipped, newer };
+  }
+
+  // Synchronize the selection (or everything when nothing is selected, or with o.all).
+  // o.confirm = 'risky' asks only when something is deleted or a newer file is overwritten.
+  // Returns the number of operations done (0 when nothing was done).
+  async sync(kind, o = {}) {
+    const scope = !o.all && this.selectedNodes().length ? this.topLevel(this.selectedNodes()) : (this.root ? this.root.k || [] : []);
+    const { ops } = this.syncPlan(kind, scope);
+    if (!ops.length) { ui.toast('Nothing to synchronize'); return 0; }
+    const toR = ops.some((x) => x.op === 'copy' ? x.from === 'l' : x.side === 'r'), toL = ops.some((x) => x.op === 'copy' ? x.from === 'r' : x.side === 'l');
+    if ((toR && !this.editable('r')) || (toL && !this.editable('l'))) return 0;
     const list = ops.map((x) => x.op === 'copy' ? `${x.from === 'l' ? '→' : '←'} ${this.relOf(x.from, x.n)}` : `✕ ${this.sideName(x.side)}: ${this.relOf(x.side, x.n)}`);
     const dels = ops.filter((x) => x.op === 'recycle').length;
-    const title = { updR: 'Update Right', updL: 'Update Left', updB: 'Update Both', mirR: 'Mirror to Right', mirL: 'Mirror to Left' }[kind];
-    if (!await ui.confirm(title, `${ops.length - dels} copy and ${dels} delete (Recycle Bin) operation(s).`, 'Synchronize', { danger: dels > 0, list })) return;
+    const title = SYNC_MODES[kind].label;
+    const risky = dels > 0 || this.syncPlan(kind, scope).newer > 0;
+    if ((o.confirm !== 'risky' || risky) &&
+      !await ui.confirm(title, `${ops.length - dels} copy and ${dels} delete (Recycle Bin) operation(s).`, 'Synchronize', { danger: risky, list })) return 0;
     const busy = busyOverlay(this.bodyWrap, 'Synchronizing…');
+    const t0 = performance.now();
+    let done = 0;
     await this.run(title, async () => {
-      let i = 0;
       for (const x of ops) {
-        busy.set(`${++i} / ${ops.length}`);
+        busy.set(`${done + 1} / ${ops.length}`);
         if (x.op === 'copy') {
           const to = x.from === 'l' ? 'r' : 'l';
           await rpc.call('copy', { src: this.full(x.from, x.n), dst: this.full(to, x.n), backup: App.backupOpts('copy') });
           this.log(`Copied ${this.full(x.from, x.n)} → ${this.full(to, x.n)}`);
         } else { await rpc.call('recycle', { path: this.full(x.side, x.n) }); this.log(`Recycled ${this.full(x.side, x.n)}`); }
+        done++;
       }
-      ui.toast(`${title}: ${ops.length} operation(s) done`);
+      const secs = ((performance.now() - t0) / 1000).toFixed(2);
+      this.log(`Successfully synchronized ${done} items.  Completed in ${secs} seconds.`);
+      this.syncMsg = `${fmtTime(Date.now())}  Successfully synchronized ${done} items.  Completed in ${secs} seconds.`;
+      ui.toast(`${title}: ${done} operation(s) done`);
     });
     busy.close();
-    this.reload();
+    await this.reload();
+    return done;
+  }
+};
+
+// ---------- Folder Sync ----------
+// Same engine as Folder Compare, plus an operations bar: pick what to do, see the plan on every row, press Sync Now.
+const SYNC_MODES = {
+  updB: { label: 'Update Both', arrow: '⇄', desc: 'Copy newer and orphan files/folders to other side.' },
+  updR: { label: 'Update Right', arrow: '→', desc: 'Copy newer and left-only files/folders to the right.' },
+  updL: { label: 'Update Left', arrow: '←', desc: 'Copy newer and right-only files/folders to the left.' },
+  mirR: { label: 'Mirror to Right', arrow: '⇒', desc: 'Make the right side identical to the left. Right-only items go to the Recycle Bin.' },
+  mirL: { label: 'Mirror to Left', arrow: '⇐', desc: 'Make the left side identical to the right. Left-only items go to the Recycle Bin.' },
+};
+
+Views.sync = class SyncView extends Views.folder {
+  constructor(left, right, extra) {
+    super(left, right, extra, 'sync');
+    const saved = Sessions.list.find((x) => x.kind === 'sync' && (x.left || '').toLowerCase() === (left || '').toLowerCase() && (x.right || '').toLowerCase() === (right || '').toLowerCase());
+    this.syncMode = (saved && SYNC_MODES[saved.syncMode] ? saved.syncMode : null) || (extra && SYNC_MODES[extra.syncMode] ? extra.syncMode : 'updB');
+    this.buildOps();
+  }
+
+  touchSession() { super.touchSession(); if (this.session) { this.session.syncMode = this.syncMode; Sessions.save(); } }
+
+  buildOps() {
+    this.modePick = h('select', { title: 'What Sync Now does', onchange: (e) => { this.syncMode = e.target.value; this.touchSession(); this.flatten(); } },
+      ...Object.entries(SYNC_MODES).map(([k, m]) => h('option', { value: k }, `${m.arrow}  ${m.label}`)));
+    this.modePick.value = this.syncMode;
+    this.opsDesc = h('div', { class: 'sy-desc' });
+    this.opsPlan = h('div', { class: 'sy-plan' });
+    this.syncBtn = h('button', { class: 'btn primary sy-go', title: 'Carry out the planned operations (F9)', onclick: () => this.syncNow() }, 'Sync Now');
+    this.ops = h('div', { class: 'sy-bar' },
+      h('div', { class: 'sy-col' }, h('label', null, 'Operations'), this.modePick, this.opsDesc),
+      h('div', { class: 'sy-col sy-grow' }, h('label', null, 'Plan'), this.opsPlan),
+      this.syncBtn);
+    this.el.insertBefore(this.ops, this.bodyWrap);
+    this.body.addEventListener('keydown', (e) => { if (e.key === 'F9') { e.preventDefault(); this.syncNow(); } });
+  }
+
+  async syncNow() {
+    if (!this.root || this.cur) return;
+    await this.sync(this.syncMode, { all: true, confirm: 'risky' });
+  }
+
+  flatten() {
+    super.flatten();
+    if (this.ops) this.renderOps();
+  }
+
+  async reload() {
+    if (this.ops && !this.syncMsg) this.opsPlan.textContent = 'Comparing…';
+    await super.reload();
+  }
+
+  renderOps() {
+    const m = SYNC_MODES[this.syncMode];
+    this.modePick.value = this.syncMode;
+    this.opsDesc.textContent = m.desc;
+    this.opsPlan.innerHTML = '';
+    if (!this.root) { this.opsPlan.append('Pick two folders to synchronize.'); this.syncBtn.disabled = true; return; }
+    const { ops, skipped } = this.syncPlan(this.syncMode, this.root.k || []);
+    const copies = ops.filter((x) => x.op === 'copy'), toR = copies.filter((x) => x.from === 'l').length, toL = copies.length - toR;
+    const dels = ops.length - copies.length;
+    this.syncBtn.disabled = !ops.length;
+    const parts = [];
+    if (toR) parts.push(`${toR} → right`);
+    if (toL) parts.push(`${toL} ← left`);
+    if (dels) parts.push(`${dels} to delete`);
+    if (skipped) parts.push(`${skipped} skipped (different, no newer side)`);
+    this.opsPlan.append(h('div', null, ops.length ? parts.join('  ·  ') : (skipped ? `Nothing to copy. ${skipped} file(s) differ but neither side is newer.` : 'Both sides are in sync.')));
+    if (this.syncMsg) this.opsPlan.append(h('div', { class: 'sy-done' }, this.syncMsg));
+  }
+
+  // The middle column shows what Sync Now will do with the row.
+  renderRow(i) {
+    const row = super.renderRow(i);
+    const n = this.rows[i], mid = row.querySelector('.mid');
+    if (!mid) return row;
+    const p = this.syncPlan(this.syncMode, [n]);
+    const copy = p.ops.find((x) => x.op === 'copy' && x.n === n), del = p.ops.find((x) => x.op === 'recycle' && x.n === n);
+    const sym = del ? ['✕', 'var(--red)', `Delete from the ${this.sideName(del.side)} side`] : copy ? (copy.from === 'l' ? ['→', 'var(--green, #3cc35a)', 'Copy to the right'] : ['←', 'var(--green, #3cc35a)', 'Copy to the left']) : null;
+    if (sym) { mid.textContent = sym[0]; mid.style.color = sym[1]; mid.title = sym[2]; }
+    return row;
   }
 };
