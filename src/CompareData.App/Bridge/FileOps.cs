@@ -75,10 +75,44 @@ public static class FileOps
         catch { return false; }
     }
 
+    public static bool IsPdf(string path)
+    {
+        try
+        {
+            using var f = OpenRead(path);
+            var b = new byte[1024];
+            int n = f.ReadAtLeast(b, b.Length, false);
+            return b.AsSpan(0, n).IndexOf("%PDF-"u8) >= 0;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Text of a PDF, one block per page, read-only. Lines follow the PDF's own text layout.</summary>
+    static JsonObject ReadPdf(FileInfo fi)
+    {
+        var sb = new StringBuilder();
+        using (var doc = UglyToad.PdfPig.PdfDocument.Open(fi.FullName))
+        {
+            foreach (var page in doc.GetPages())
+            {
+                sb.Append("===== Page ").Append(page.Number).Append(" =====\n");
+                var words = page.GetWords().ToList();
+                foreach (var line in words.GroupBy(w => Math.Round(w.BoundingBox.Bottom / 3.0)).OrderByDescending(g => g.Key))
+                    sb.Append(string.Join(" ", line.OrderBy(w => w.BoundingBox.Left).Select(w => w.Text))).Append('\n');
+            }
+        }
+        return new JsonObject
+        {
+            ["text"] = sb.ToString(), ["encoding"] = "utf-8", ["bom"] = false, ["eol"] = "UNIX", ["mixed"] = false,
+            ["size"] = fi.Length, ["mtime"] = Ms(fi.LastWriteTimeUtc), ["binary"] = false, ["pdf"] = true,
+        };
+    }
+
     public static JsonObject ReadText(string path)
     {
         var fi = new FileInfo(path);
         if (!fi.Exists) throw new FileNotFoundException("File not found: " + path);
+        if (path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && IsPdf(path)) return ReadPdf(fi);
         if (fi.Length > MaxText) throw new IOException($"File is too big for text compare ({fi.Length / 1048576} MB). Use Hex Compare.");
         byte[] bytes;
         using (var f = OpenRead(path)) { bytes = new byte[f.Length]; f.ReadExactly(bytes); }

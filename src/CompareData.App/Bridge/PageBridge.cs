@@ -152,7 +152,7 @@ public sealed class PageBridge : IDisposable
             case "text.read": { var p = P("path"); return await Task.Run(() => FileOps.ReadText(p)); }
             case "text.save":
             {
-                var p = W("path"); var t = S("text"); var enc = S("encoding"); var bom = B("bom"); var eol = S("eol");
+                var p = W("path"); if (p.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) throw new IOException("PDF text is read-only."); var t = S("text"); var enc = S("encoding"); var bom = B("bom"); var eol = S("eol");
                 var bk = Backup(a);
                 return await Task.Run(() => { if (bk != null) FileOps.Backup(p, bk.Value.style, bk.Value.folder); return FileOps.SaveText(p, t, enc, bom, eol); });
             }

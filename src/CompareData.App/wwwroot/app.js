@@ -817,6 +817,7 @@ const Home = {
 };
 
 // ---------- app ----------
+const PDF_EXT_RE = /\.pdf$/i; // compared as extracted text (read-only)
 const TABLE_EXT_RE = /\.(csv|tsv|tab|xlsx|xlsm)$/i;
 // Archives open as folders (read-only). Office files are zips too, but compare as tables/text unless opened "as archive".
 const ARCHIVE_EXT_RE = /\.(zip|7z|rar|tar|tgz|tbz2?|txz|tar\.(gz|bz2|xz)|jar|war|ear|apk|nupkg|vsix|whl|epub|aar)$/i;
@@ -844,6 +845,7 @@ const App = {
     if (dir) return { kind: 'folder', left, right };
     if (IMAGE_EXT.test(left || '') || IMAGE_EXT.test(right || '')) return { kind: 'picture', left, right };
     if (TABLE_EXT_RE.test(left || '') || TABLE_EXT_RE.test(right || '')) return { kind: 'table', left, right };
+    if (PDF_EXT_RE.test(left || '') && PDF_EXT_RE.test(right || '')) return { kind: 'text', left, right };
     if ((L && L.binary) || (R && R.binary)) return { kind: 'hex', left, right };
     return { kind: 'text', left, right };
   },
