@@ -15,7 +15,8 @@ Beyond Compare–style compare tool. Its structure copies ProjectHub: .NET 10 WP
 - `wwwroot/`: plain JS, with no build step and no framework.
   - `app.js`: helpers, `rpc`, `ui` (modals and menus), Settings, Sessions, VList (virtual list), Tabs, Home, App, menubar and keys.
   - `diff.js`: line diff (patience anchors plus Myers) and word diff. It also runs in Node for tests.
-  - `folder.js`, `text.js`, `picture.js`, `hex.js`: one view each, registered in `Views`.
+  - `folder.js`, `text.js`, `table.js`, `data.js`, `picture.js`, `hex.js`: one view each, registered in `Views`.
+  - `data.js`: structural compare of JSON/XML/YAML/.reg. Own parsers build a key-sorted tree, `mergeTrees` aligns the two. Parsers and merge also run in Node (XML needs a DOMParser, e.g. @xmldom/xmldom).
   - `options.js`: the Options window. Sections are listed in `SECTIONS`, and the defaults are in `DEFAULTS` in app.js.
 
 ## Gotchas

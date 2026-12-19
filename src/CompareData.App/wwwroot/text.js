@@ -46,6 +46,7 @@ Views.text = class TextView extends CompareView {
     add('swap', 'swap', 'Swap', () => this.swap());
     add('reload', 'refresh', 'Reload', () => this.reload(), 'Reload both files (F5)');
     add('table', 'tablev', 'Table', () => App.openCompare(this.left, this.right, 'table'), 'Open as Table Compare (CSV/TSV)');
+    add('data', 'datav', 'Data', () => App.openCompare(this.left, this.right, 'data'), 'Open as Data Compare (JSON / XML / YAML / .reg, ignores key order and formatting)');
     add('hex', 'hexv', 'Hex', () => App.openCompare(this.left, this.right, 'hex'), 'Open these files in Hex Compare');
 
     this.pl = makePathBar(this, 'left', 'file');
@@ -102,6 +103,7 @@ Views.text = class TextView extends CompareView {
     this.btn.undo.classList.toggle('disabled', !this.undoStack.length);
     this.btn.hex.classList.toggle('disabled', !this.left && !this.right);
     this.btn.table.classList.toggle('disabled', !this.left && !this.right);
+    this.btn.data.classList.toggle('disabled', !this.left && !this.right);
     this.pl.setDirty(this.S.left.dirty);
     this.pr.setDirty(this.S.right.dirty);
   }
