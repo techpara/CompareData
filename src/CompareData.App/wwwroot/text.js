@@ -11,6 +11,7 @@ Views.text = class TextView extends CompareView {
     this.rows = []; this.hunks = []; this.cur = -1; this.caret = -1;
     this.undoStack = [];
     this.wordCache = new Map();
+    this.synCache = {};
     this.pins = [];                                   // Align With: [{ l, r }] line pairs forced to line up
     this.isolated = { left: new Set(), right: new Set() };  // lines that must not match anything
     this.replacements = [];                           // [{ from, to }]: "from" on the left counts as "to" on the right
@@ -153,6 +154,7 @@ Views.text = class TextView extends CompareView {
   recompute(first) {
     this.hunks = this.computeHunks();
     this.wordCache.clear();
+    this.synCache = {};
     const scroll = this.paneL.scrollTop;
     this.buildRows();
     if (first && Settings.v.firstDiffOnLoad) { this.cur = -1; this.caret = -1; this.jump(1, true); }
@@ -247,6 +249,20 @@ Views.text = class TextView extends CompareView {
     return w;
   }
 
+  // Syntax tokens for one line of a side. The whole side is tokenized once (block comments need the lines before) and kept until recompute().
+  syn(side, idx) {
+    if (Settings.v.syntaxHighlight === false) return null;
+    let c = this.synCache[side];
+    if (c === undefined) {
+      const other = side === 'left' ? 'right' : 'left';
+      const lang = Syntax.langFor(this[side]) || Syntax.langFor(this[other]);
+      c = this.synCache[side] = lang ? Syntax.tokenize(this.S[side].lines, lang) : null;
+    }
+    return c ? c[idx] : null;
+  }
+
+  onSettings() { this.listL.refresh(); this.listR.refresh(); }
+
   renderRow(i, side) {
     const r = this.rows[i];
     const row = h('div');
@@ -278,12 +294,17 @@ Views.text = class TextView extends CompareView {
     const tx = h('span', { class: 'tx' });
     if (idx != null) {
       const s = S.lines[idx];
+      const toks = this.syn(side, idx);
       if (r.d && r.l != null && r.r != null) {
         const w = this.words(r.l, r.r)[side === 'left' ? 'l' : 'r'];
-        let html = '', p = 0;
-        for (const [a, b] of w) { html += esc(s.slice(p, a)) + '<span class="wd">' + esc(s.slice(a, b)) + '</span>'; p = b; }
-        tx.innerHTML = html + esc(s.slice(p));
-      } else tx.textContent = s;
+        if (toks) tx.innerHTML = Syntax.html(s, toks, w);
+        else {
+          let html = '', p = 0;
+          for (const [a, b] of w) { html += esc(s.slice(p, a)) + '<span class="wd">' + esc(s.slice(a, b)) + '</span>'; p = b; }
+          tx.innerHTML = html + esc(s.slice(p));
+        }
+      } else if (toks) tx.innerHTML = Syntax.html(s, toks, null);
+      else tx.textContent = s;
     }
     row.append(ln, tx);
     row.addEventListener('mousedown', (e) => { if (e.button === 0 && !e.target.closest('.edit')) this.pointer(i, side, e); });

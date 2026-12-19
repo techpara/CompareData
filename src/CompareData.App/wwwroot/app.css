@@ -452,3 +452,13 @@ input[type=datetime-local] { background: #1f1f1f; color: var(--fg, #ddd); border
 .sy-done { color: var(--dim); }
 .sy-go { align-self: stretch; min-width: 90px; font-weight: 600; }
 .sy-go:disabled { opacity: .45; }
+
+/* syntax highlighting (text view) */
+.tc-pane .tok-kw { color: #569cd6; }
+.tc-pane .tok-type { color: #4ec9b0; }
+.tc-pane .tok-fn { color: #dcdcaa; }
+.tc-pane .tok-str { color: #ce9178; }
+.tc-pane .tok-num { color: #b5cea8; }
+.tc-pane .tok-com { color: #6a9955; font-style: italic; }
+.tc-pane .tok-prop, .tc-pane .tok-var { color: #9cdcfe; }
+.tc-pane .tok-tag { color: #569cd6; }

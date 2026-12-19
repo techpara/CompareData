@@ -304,7 +304,7 @@ const DEFAULTS = {
   useStripes: true, colorFolders: true,
   // Text editing
   autoIndent: true, findCurrentWord: true, contextLines: 3, tabSize: 4, fontSize: 13,
-  ignoreWhitespace: false, ignoreCase: false,
+  ignoreWhitespace: false, ignoreCase: false, syntaxHighlight: true,
   // Next difference
   firstDiffOnLoad: false, nextDiffAfterCopy: false, wrapDiffs: false, noMoreDiffMsg: true,
   // Backups

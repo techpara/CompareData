@@ -108,6 +108,7 @@ const Options = {
         chk('findCurrentWord', 'Initialize "Text to find" to the selected text'),
         num('contextLines', 'Number of context lines (Diffs view):', 0, 50),
         num('tabSize', 'Tab width:', 1, 16, 'spaces'),
+        chk('syntaxHighlight', 'Syntax highlighting (by file extension)'),
         sub('New text compares start with'),
         chk('ignoreWhitespace', 'Ignore whitespace differences'),
         chk('ignoreCase', 'Ignore case')],
