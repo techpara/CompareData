@@ -153,6 +153,52 @@
     return { l, r };
   }
 
-  const api = { diffLines, diffWords };
+  // Three-way merge (diff3). Diffs base->left and base->right, then walks both change lists in base order.
+  // Changes that overlap or touch each other form one group. Returns regions in order, each with line ranges
+  // b (base), l (left) and r (right), as [start, end):
+  //   stable    nobody changed it
+  //   left      only left changed it    right  only right changed it
+  //   both      both made the identical change (auto-resolved)
+  //   conflict  both changed it differently
+  // Lines that left and right agree on at the edges of a conflict are split off as "both", so conflicts stay small.
+  function merge3(base, left, right) {
+    const ch = (o) => diffLines(base, o).filter((x) => !x.eq).map((x) => ({ b0: x.l0, b1: x.l1, o0: x.r0, o1: x.r1 }));
+    const cl = ch(left), cr = ch(right);
+    const same = (a, a0, a1, b, b0, b1) => { if (a1 - a0 !== b1 - b0) return false; for (let k = 0; k < a1 - a0; k++) if (a[a0 + k] !== b[b0 + k]) return false; return true; };
+    const regions = [];
+    const add = (type, b0, b1, l0, l1, r0, r1) => { if (b1 > b0 || l1 > l0 || r1 > r0) regions.push({ type, b: [b0, b1], l: [l0, l1], r: [r0, r1] }); };
+    let bp = 0, offL = 0, offR = 0, i = 0, j = 0;
+    while (i < cl.length || j < cr.length) {
+      const a = cl[i], b = cr[j];
+      const start = a && (!b || a.b0 <= b.b0) ? a.b0 : b.b0;
+      add('stable', bp, start, bp + offL, start + offL, bp + offR, start + offR);
+      let end = start; const i0 = i, j0 = j;
+      for (let grew = true; grew;) {
+        grew = false;
+        while (i < cl.length && cl[i].b0 <= end) { end = Math.max(end, cl[i].b1); i++; grew = true; }
+        while (j < cr.length && cr[j].b0 <= end) { end = Math.max(end, cr[j].b1); j++; grew = true; }
+      }
+      let dl = 0, dr = 0;
+      for (let k = i0; k < i; k++) dl += (cl[k].o1 - cl[k].o0) - (cl[k].b1 - cl[k].b0);
+      for (let k = j0; k < j; k++) dr += (cr[k].o1 - cr[k].o0) - (cr[k].b1 - cr[k].b0);
+      let l0 = start + offL, l1 = end + offL + dl, r0 = start + offR, r1 = end + offR + dr;
+      offL += dl; offR += dr;
+      if (i > i0 && j > j0) {
+        if (same(left, l0, l1, right, r0, r1)) add('both', start, end, l0, l1, r0, r1);
+        else {
+          let p = 0; while (l0 + p < l1 && r0 + p < r1 && left[l0 + p] === right[r0 + p]) p++;
+          let s = 0; while (l1 - s > l0 + p && r1 - s > r0 + p && left[l1 - s - 1] === right[r1 - s - 1]) s++;
+          if (p) add('both', start, start, l0, l0 + p, r0, r0 + p);
+          add('conflict', start, end, l0 + p, l1 - s, r0 + p, r1 - s);
+          if (s) add('both', end, end, l1 - s, l1, r1 - s, r1);
+        }
+      } else add(i > i0 ? 'left' : 'right', start, end, l0, l1, r0, r1);
+      bp = end;
+    }
+    add('stable', bp, base.length, bp + offL, left.length, bp + offR, right.length);
+    return regions;
+  }
+
+  const api = { diffLines, diffWords, merge3 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Diff = api;
 })(this);

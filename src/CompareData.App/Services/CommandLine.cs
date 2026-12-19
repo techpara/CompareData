@@ -11,7 +11,8 @@ namespace CompareData.App.Services;
 ///   --compare-selected path                  one call per selected item (Explorer); two items are compared
 ///   --register / --unregister                add or remove the Explorer menu
 ///   --git-register / --git-unregister        add or remove the git difftool/mergetool "comparedata"
-///   --difftool L R / --mergetool L R BASE MERGED   called by git; wait until the tab is closed (see GitIntegration)
+///   --difftool L R / --mergetool LOCAL REMOTE BASE MERGED   called by git; wait until the tab is closed (see GitIntegration)
+///   --merge LEFT RIGHT BASE [OUTPUT]         three-way merge (the mergetool below uses it too)
 ///   --compare-head path                      compare a file or folder with its HEAD version
 /// </summary>
 public static class CommandLine
@@ -51,13 +52,24 @@ public static class CommandLine
             }
             case "--mergetool":
             {
-                // LOCAL REMOTE BASE MERGED. The left side is MERGED (seeded with LOCAL), the right side REMOTE.
-                var local = Path.GetFullPath(Arg(1)); var remote = Path.GetFullPath(Arg(2)); var merged = Path.GetFullPath(Arg(4));
+                // LOCAL REMOTE BASE MERGED: a three-way merge, left = LOCAL, right = REMOTE, saved into MERGED.
+                var local = GitIntegration.RealSide(Arg(1)); var remote = GitIntegration.RealSide(Arg(2));
+                var mbase = GitIntegration.RealSide(Arg(3)); var merged = Path.GetFullPath(Arg(4));
                 MergedPath = merged;
-                MergedOriginal = GitIntegration.SeedMerged(local, merged);
-                var req = Open(merged, remote);
+                MergedOriginal = GitIntegration.ReadOriginal(merged);
+                var req = Open(local, remote);
+                req["base"] = mbase;
+                req["out"] = merged;
                 req["wait"] = Guid.NewGuid().ToString("N");
                 req["merge"] = true;
+                return req;
+            }
+            case "--merge":
+            {
+                // LEFT RIGHT BASE [OUTPUT]
+                var req = Open(Path.GetFullPath(Arg(1)), Path.GetFullPath(Arg(2)));
+                req["base"] = Arg(3).Length > 0 ? Path.GetFullPath(Arg(3)) : "";
+                req["out"] = Arg(4).Length > 0 ? Path.GetFullPath(Arg(4)) : "";
                 return req;
             }
             case "--request":   // a relaunch of ourselves (see App): the request travels as base64 JSON

@@ -30,6 +30,12 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 const ICONS = {
+  tkL: '<rect x="3" y="5" width="5" height="14" fill="#4a7fd0"/><path d="M20 12H11M14 8l-4 4 4 4" stroke="#6ea8ff" stroke-width="2.2" fill="none"/>',
+  tkR: '<rect x="16" y="5" width="5" height="14" fill="#3ea565"/><path d="M4 12h9M10 8l4 4-4 4" stroke="#5ec27a" stroke-width="2.2" fill="none"/>',
+  tkB: '<rect x="4" y="3" width="16" height="5" fill="#9a9a9a"/><path d="M12 20V10M8 16l4 4 4-4" stroke="#ddd" stroke-width="2.2" fill="none"/>',
+  tkLR: '<rect x="3" y="5" width="7" height="14" fill="#4a7fd0"/><rect x="14" y="5" width="7" height="14" fill="#3ea565"/><path d="M10 12h4" stroke="#fff" stroke-width="2"/>',
+  mgEdit: '<path d="M4 20l1-5L16 4l4 4L9 19z" fill="none" stroke="#f2b84b" stroke-width="1.8"/>',
+  mrgf: '<path d="M6 2h8l5 5v15H6z" fill="#d9d9d9"/><path d="M9 10h4M9 13h6M9 16h4" stroke="#8f6be8" stroke-width="1.3"/><path d="M9 19h6" stroke="#e5484d" stroke-width="1.3"/>',
   home: '<path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z" fill="#e8c06a"/>',
   sessions: '<rect x="3" y="6" width="18" height="14" rx="2" fill="#c9a36b"/><rect x="3" y="4" width="8" height="4" rx="1" fill="#e0bb7c"/>',
   all: '<path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" stroke="#ddd" stroke-width="2.2"/>',
@@ -86,9 +92,11 @@ const TILE_ICONS = {
   picture: `<svg viewBox="0 0 64 64"><rect x="6" y="12" width="30" height="40" rx="2" fill="#fafafa"/><rect x="28" y="12" width="30" height="40" rx="2" fill="#fafafa" stroke="#bbb"/><path d="M31 46l8-11 6 7 5-6 6 10z" fill="#3a9a5a"/><circle cx="37" cy="23" r="4" fill="#e0a64a"/><path d="M9 46l8-11 6 7 3-3" fill="none" stroke="#3a9a5a" stroke-width="3"/></svg>`,
   table: `<svg viewBox="0 0 64 64"><path d="M14 6h26l10 10v42H14z" fill="#fafafa" stroke="#bbb"/><path d="M20 28h24M20 36h24M20 44h24M32 24v26" stroke="#3a8a5a" stroke-width="2.2"/><rect x="33" y="36" width="11" height="8" fill="#e05a5a" opacity=".8"/></svg>`,
   data: `<svg viewBox="0 0 64 64"><path d="M14 6h26l10 10v42H14z" fill="#fafafa" stroke="#bbb"/><text x="32" y="34" text-anchor="middle" font-size="20" font-family="Consolas" font-weight="700" fill="#b8761f">{ }</text><path d="M20 42h14" stroke="#4a7fc0" stroke-width="2.2"/><path d="M20 48h22" stroke="#e05a5a" stroke-width="2.2"/></svg>`,
+  merge: `<svg viewBox="0 0 64 64"><rect x="4" y="8" width="16" height="26" rx="2" fill="#fafafa"/><rect x="24" y="8" width="16" height="26" rx="2" fill="#fafafa" stroke="#bbb"/><rect x="44" y="8" width="16" height="26" rx="2" fill="#fafafa"/><path d="M8 16h8M8 22h8M28 16h8M28 22h8M48 16h8M48 22h8" stroke="#4a7fc0" stroke-width="2"/><path d="M12 36v6l20 6M52 36v6L32 48M32 48v8" fill="none" stroke="#8f6be8" stroke-width="2.4"/><rect x="18" y="50" width="28" height="10" rx="2" fill="#fafafa" stroke="#8f6be8"/><path d="M22 55h20" stroke="#e05a5a" stroke-width="2"/></svg>`,
   hex: `<svg viewBox="0 0 64 64"><path d="M14 6h26l10 10v42H14z" fill="#fafafa" stroke="#bbb"/><text x="32" y="30" text-anchor="middle" font-size="11" font-family="Consolas" font-weight="700" fill="#3a6fb0">0101</text><text x="32" y="44" text-anchor="middle" font-size="11" font-family="Consolas" font-weight="700" fill="#e05a5a">1011</text></svg>`,
 };
 const KIND = {
+  merge: { title: 'Merge', icon: 'mrgf', pick: 'file' },
   folder: { title: 'Folder Compare', icon: 'folder', pick: 'folder' },
   text: { title: 'Text Compare', icon: 'txtf', pick: 'file' },
   picture: { title: 'Picture Compare', icon: 'imgf', pick: 'file' },
@@ -630,7 +638,7 @@ const Tabs = {
       if (!await ui.confirm('Unsaved changes', `Close "${view.title()}" without saving?`, 'Close without saving', { danger: true })) return;
     }
     let resolved = true;
-    if (view.mergeMode) resolved = await ui.confirm('Merge', `Mark "${baseName(view.left)}" as resolved? Git will keep the saved file.`, 'Resolved');
+    if (view.mergeMode) resolved = await ui.confirm('Merge', `Mark "${baseName(view.out || view.left)}" as resolved? Git will keep the saved file.`, 'Resolved');
     const i = this.list.indexOf(view);
     if (i < 0) return;
     this.list.splice(i, 1);
@@ -642,7 +650,7 @@ const Tabs = {
   },
   cycle(d) { const i = this.list.indexOf(this.active); this.activate(this.list[(i + d + this.list.length) % this.list.length]); },
   rememberTabs: debounce(() => {
-    const t = Tabs.list.filter((v) => v !== Home && (v.left || v.right)).map((v) => ({ kind: v.kind, left: v.left, right: v.right }));
+    const t = Tabs.list.filter((v) => v !== Home && (v.left || v.right)).map((v) => v.kind === 'merge' ? { kind: v.kind, left: v.left, right: v.right, base: v.base, out: v.out } : { kind: v.kind, left: v.left, right: v.right });
     if (JSON.stringify(t) === JSON.stringify(Settings.v.lastTabs || [])) return;
     Settings.v.lastTabs = t; Settings.save();
   }, 800),
@@ -704,9 +712,9 @@ const Home = {
     this.info = h('div', { class: 'sessinfo' });
     this.leftNote = h('div');
     const tiles = h('div', { class: 'tiles' });
-    for (const k of ['folder', 'text', 'table', 'data', 'picture', 'hex']) {
+    for (const k of ['folder', 'text', 'merge', 'table', 'data', 'picture', 'hex']) {
       const t = h('div', { class: 'tile', title: `New ${KIND[k].title}`, onclick: () => App.newCompare(k), html: TILE_ICONS[k] }, h('span', null, KIND[k].title));
-      Drops.add(t, (paths) => App.newCompare(k, paths[0], paths[1] || ''));
+      Drops.add(t, (paths) => App.newCompare(k, paths[0], paths[1] || '', { base: paths[2] || '' }));
       tiles.append(t);
     }
     const main = h('div', { class: 'main' }, this.info, this.leftNote,
@@ -801,6 +809,7 @@ const Home = {
       h('div', { class: 'p' }, KIND[s.kind].title + ' · last used ' + fmtTime(s.used)),
       h('div', { class: 'p' }, s.left || '(no left side)'),
       h('div', { class: 'p' }, s.right || '(no right side)'),
+      s.kind === 'merge' ? h('div', { class: 'p' }, 'Base: ' + (s.base || '(none)') + '\nOutput: ' + (s.out || '(none)')) : null,
       h('div', { class: 'acts' },
         h('button', { class: 'btn primary', onclick: () => App.openSession(s) }, 'Open'),
         h('button', { class: 'btn', onclick: () => this.rename(s) }, s.name ? 'Rename' : 'Save as…'),
@@ -825,10 +834,10 @@ const ZIPLIKE_EXT_RE = /\.(zip|jar|war|ear|apk|nupkg|vsix|whl|epub|aar|docx|docm
 const ARCHIVE_PATH_RE = new RegExp(ZIPLIKE_EXT_RE.source.replace(/\$$/, '(?:[\\\\/]|$)'), 'i');   // a path that is, or lies inside, an archive
 const IMAGE_EXT = /\.(png|jpe?g|jfif|gif|bmp|webp|ico|svg|avif|tiff?|heic|heif|jxr|wdp|dds|cur)$/i;
 const App = {
-  newCompare(kind, left = '', right = '') {
-    const v = new Views[kind](left, right);
+  newCompare(kind, left = '', right = '', extra = null) {
+    const v = new Views[kind](left, right, extra);
     Tabs.add(v);
-    if (left || right) v.reload(); else v.focusPath && v.focusPath();
+    if (left || right || (extra && extra.base)) v.reload(); else v.focusPath && v.focusPath();
     return v;
   },
   async detect(left, right) {
@@ -859,16 +868,23 @@ const App = {
       return this.newCompare(kind, left, right);
     } catch (e) { ui.error(e); }
   },
+  // Three-way merge: left and right changed base; the result goes to out.
+  openMerge(left, right, base, out) {
+    const k = (s) => (s || '').toLowerCase();
+    const open = Tabs.list.find((v) => v.kind === 'merge' && k(v.left) === k(left) && k(v.right) === k(right) && k(v.base) === k(base));
+    if (open) { Tabs.activate(open); return open; }
+    return this.newCompare('merge', left, right, { base, out });
+  },
   // git difftool / mergetool: the git process waits until this tab is closed (Tabs.close reports it).
   async openForGit(r) {
-    const v = await this.openCompare(r.left, r.right);
+    const v = r.base != null ? this.openMerge(r.left, r.right, r.base, r.out) : await this.openCompare(r.left, r.right);
     if (!v) { rpc.call('wait.done', { id: r.wait, ok: false }).catch(() => { }); return; }
     if (v.waitId) rpc.call('wait.done', { id: v.waitId, ok: false }).catch(() => { });   // same compare asked for again
     v.waitId = r.wait; v.mergeMode = !!r.merge;
   },
   // Sessions saved before Table Compare existed remember 'text' for CSV files: open those as a table.
   sessionKind(kind, l, r) { return kind === 'text' && (TABLE_EXT_RE.test(l || '') || TABLE_EXT_RE.test(r || '')) ? 'table' : kind; },
-  openSession(s) { return this.openCompare(s.left, s.right, this.sessionKind(s.kind, s.left, s.right)); },
+  openSession(s) { if (s.kind === 'merge') return this.openMerge(s.left, s.right, s.base || '', s.out || ''); return this.openCompare(s.left, s.right, this.sessionKind(s.kind, s.left, s.right)); },
   openPaths(paths) {
     if (paths.length >= 2) this.openCompare(paths[0], paths[1]);
     else if (paths.length === 1) this.openCompare(paths[0], '');
@@ -891,6 +907,7 @@ const App = {
   shortcuts() {
     const rows = [['Ctrl+W', 'Close tab'], ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous tab'], ['F5', 'Refresh'], ['Ctrl+F5', 'Full refresh (also forgets expanded folders and selection)'], ['F8 or Ctrl+↓', 'Next difference'], ['Shift+F8 or Ctrl+↑', 'Previous difference'], ['F7', 'Text: Align With · Folder: Compare To'], ['F6', 'Folder: Align With'], ['Ctrl+R / Ctrl+L', 'Copy to right / left (section or selection)'], ['Click, Shift+click', 'Text: select lines (then Ctrl+C / X / V, Del, Ctrl+Shift+I / U)'],
       ['Ctrl+S', 'Save edited text'], ['Ctrl+Z', 'Undo text edit'], ['Ctrl+F / F3', 'Find in text'], ['Double-click a line', 'Edit that line'], ['Alt+→ / Alt+←', 'Copy current difference to right / left'],
+      ['F9 / Shift+F9', 'Merge: next / previous unresolved conflict'], ['Alt+← / Alt+↓ / Alt+→', 'Merge: take left / base / right for the current section'],
       ['Enter', 'Folder compare: open the selected files'], ['Ctrl+wheel, +/−, 0', 'Picture compare: zoom, fit']];
     ui.alert('Keyboard shortcuts', h('table', { style: { borderSpacing: '14px 4px' } }, ...rows.map(([k, d]) => h('tr', null, h('td', { style: { color: '#9a9a9a', whiteSpace: 'nowrap' } }, k), h('td', null, d)))));
   },
@@ -950,6 +967,7 @@ document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input,t
 rpc.on('request', (r) => {
   if (!r) return;
   if (r.type === 'open' && r.wait) App.openForGit(r);
+  else if (r.type === 'open' && r.base != null) App.openMerge(r.left, r.right, r.base, r.out || '');
   else if (r.type === 'open') App.openCompare(r.left, r.right);
   else if (r.type === 'left') { Home.refreshLeft(); ui.toast('Left side selected. Right-click another item → "Compare to …"'); }
 });
@@ -971,7 +989,7 @@ async function start() {
   Home.render();
   Home.refreshLeft();
   document.body.classList.toggle('small-buttons', Settings.v.largeButtons === false);
-  if (Settings.v.restoreTabs) for (const t of Settings.v.lastTabs || []) if (Views[t.kind]) App.newCompare(App.sessionKind(t.kind, t.left, t.right), t.left, t.right);
+  if (Settings.v.restoreTabs) for (const t of Settings.v.lastTabs || []) if (Views[t.kind]) App.newCompare(App.sessionKind(t.kind, t.left, t.right), t.left, t.right, t);
   Tabs.started = true;
   rpc.call('ready').catch(() => { });
 }

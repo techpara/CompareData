@@ -109,13 +109,8 @@ public static class GitIntegration
         return Path.GetFullPath(p);
     }
 
-    /// <summary>Mergetool: MERGED holds conflict markers, so seed it with LOCAL and let the user pull changes from REMOTE. Returns the original bytes to restore if the merge is abandoned.</summary>
-    public static byte[]? SeedMerged(string local, string merged)
-    {
-        byte[]? original = File.Exists(merged) ? File.ReadAllBytes(merged) : null;
-        if (File.Exists(local)) File.Copy(local, merged, true);
-        return original;
-    }
+    /// <summary>Mergetool: the merge view writes MERGED itself. Returns its current bytes (the conflict markers) to restore if the merge is abandoned after a save.</summary>
+    public static byte[]? ReadOriginal(string merged) => File.Exists(merged) ? File.ReadAllBytes(merged) : null;
 
     public static void RestoreMerged(string merged, byte[]? original)
     {
