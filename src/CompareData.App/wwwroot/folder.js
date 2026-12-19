@@ -55,6 +55,8 @@ Views.folder = class FolderView extends CompareView {
     this.root = null;
     this.rows = [];
     this.structure = 'tree';     // tree | always | files | flat
+    this.hideSame = false;       // collapse identical files and all-identical folders
+    this.sortBy = 'name';        // name | type (different, left only, right only, same)
     this.ignoreMinor = false;    // timestamp-only differences count as same
     this.suppress = false;       // ignore the Skip list
     this.ignored = new Set();    // rel paths (lower case) marked "Ignored"
@@ -75,6 +77,8 @@ Views.folder = class FolderView extends CompareView {
     this.btn.diffs = tb.appendChild(toolbarDrop(ICONS_MENU.diffs, 'Diffs', () => this.filterMenu(), 'Choose which differences to show'));
     add('same', 'same', 'Same', () => this.setFilter('same'), 'Show identical files');
     this.btn.structure = tb.appendChild(toolbarDrop(ICONS_MENU.structure, 'Structure', () => this.structureMenu(), 'How folders are compared'));
+    add('hideSame', 'same', 'Collapse', () => this.toggleHideSame(), 'Collapse identical files and folders');
+    this.btn.sort = tb.appendChild(toolbarDrop(ICONS_MENU.structure, 'Sort', () => this.sortMenu(), 'Sort by name or by difference type'));
     add('minor', 'minor', 'Minor', () => this.toggleMinor(), 'Ignore unimportant differences (timestamp only)');
     add('rules', 'rules', 'Rules', () => this.rulesDialog(), 'Session Settings: when are two files the same, name filters, other filters…');
     tb.append(toolbarSep());
@@ -142,6 +146,11 @@ Views.folder = class FolderView extends CompareView {
     this.flatten(); this.updateButtons();
   }
   setStructure(v) { this.structure = v; this.flatten(); this.updateButtons(); }
+  toggleHideSame() { this.hideSame = !this.hideSame; this.flatten(); this.updateButtons(); }
+  setSort(v) { this.sortBy = v; this.btn.sort.setLabel(v === 'type' ? 'Sort: Type' : 'Sort'); this.flatten(); this.updateButtons(); }
+  sortMenu() { return [{ label: 'Sort by Name', check: this.sortBy === 'name' ? true : undefined, action: () => this.setSort('name') }, { label: 'Sort by Difference Type', check: this.sortBy === 'type' ? true : undefined, action: () => this.setSort('type') }]; }
+  rank(n) { return { '!': 0, '<': 1, '>': 2, '=': 3 }[this.eff(n)] ?? 4; }
+  sorted(list) { return this.sortBy === 'type' ? list.map((n, i) => [n, i]).sort((a, b) => this.rank(a[0]) - this.rank(b[0]) || a[1] - b[1]).map((x) => x[0]) : list; }
   toggleMinor() { this.ignoreMinor = !this.ignoreMinor; this.flatten(); this.updateButtons(); }
   // The simple modes of the toolbar box: each one is a preset of the rules.
   get mode() {
@@ -186,6 +195,8 @@ Views.folder = class FolderView extends CompareView {
   rulesMenu() {
     const r = (id) => ({ label: FolderRules[id], check: this.mode === id || undefined, action: () => this.setMode(id) });
     return [r('quick'), r('size'), r('content'), '-',
+      { label: 'Collapse Identical', icon: ICONS_MENU.same, check: this.hideSame || undefined, action: () => this.toggleHideSame() },
+      { label: 'Sort by Difference Type', check: this.sortBy === 'type' || undefined, action: () => this.setSort(this.sortBy === 'type' ? 'name' : 'type') },
       { label: 'Ignore Unimportant Differences', icon: ICONS_MENU.minor, check: this.ignoreMinor || undefined, action: () => this.toggleMinor() },
       { label: 'Default rule…', action: () => App.options && App.options() }];
   }
@@ -214,6 +225,8 @@ Views.folder = class FolderView extends CompareView {
     this.btn.diffs.classList.toggle('on', this.filter !== 'all' && this.filter !== 'same');
     this.btn.structure.classList.toggle('on', this.structure !== 'tree');
     this.btn.minor.classList.toggle('on', this.ignoreMinor);
+    this.btn.hideSame.classList.toggle('on', this.hideSame);
+    this.btn.sort.classList.toggle('on', this.sortBy !== 'name');
     const sel = this.selectedNodes();
     this.btn.copyR.classList.toggle('disabled', !sel.some((n) => n.s !== '>') || !this.right);
     this.btn.copyL.classList.toggle('disabled', !sel.some((n) => n.s !== '<') || !this.left);
@@ -229,6 +242,8 @@ Views.folder = class FolderView extends CompareView {
       st('always', 'Always Show Folders', 'showFolders'), st('tree', 'Compare Files and Folder Structure', 'structure'),
       st('files', 'Only Compare Files', 'onlyFiles'), st('flat', 'Ignore Folder Structure', 'noStructure'),
       '-',
+      { label: 'Collapse Identical', icon: ICONS_MENU.same, check: this.hideSame || undefined, action: () => this.toggleHideSame() },
+      { label: 'Sort by Difference Type', check: this.sortBy === 'type' || undefined, action: () => this.setSort(this.sortBy === 'type' ? 'name' : 'type') },
       { label: 'Ignore Unimportant Differences', icon: ICONS_MENU.minor, check: this.ignoreMinor || undefined, action: () => this.toggleMinor() },
       { label: 'Suppress Filters', icon: ICONS_MENU.suppress, check: this.suppress || undefined, action: () => { this.suppress = !this.suppress; this.exField.classList.toggle('suppressed', this.suppress); this.reload(); } },
       '-',
@@ -456,6 +471,7 @@ Views.folder = class FolderView extends CompareView {
   // Does a single file (or an empty folder) pass the current filter?
   passes(n) {
     const e = this.eff(n), nw = n.nw;
+    if (this.hideSame && e === '=' && this.filter !== 'same') return false;
     switch (this.filter) {
       case 'all': return true;
       case 'diffs': return e !== '=';
@@ -479,7 +495,7 @@ Views.folder = class FolderView extends CompareView {
     let any = false;
     for (const k of n.k || []) if (this.mark(k)) any = true;
     if (!(n.k && n.k.length) && n.depth >= 0) any = this.passes(n);
-    n.vis = any || (this.structure === 'always' && n.depth >= 0);
+    n.vis = any || (this.structure === 'always' && n.depth >= 0 && !(this.hideSame && this.filter !== 'same'));
     return any;
   }
 
@@ -515,12 +531,12 @@ Views.folder = class FolderView extends CompareView {
   flatten() {
     const rows = [];
     if (this.root) {
-      if (this.structure === 'flat') rows.push(...this.flatPairs().filter((n) => this.passes(n)));
-      else if (this.structure === 'files') rows.push(...this.files(this.root).filter((n) => this.passes(n)));
+      if (this.structure === 'flat') rows.push(...this.sorted(this.flatPairs().filter((n) => this.passes(n))));
+      else if (this.structure === 'files') rows.push(...this.sorted(this.files(this.root).filter((n) => this.passes(n))));
       else {
         this.mark(this.root);
         const walk = (n) => {
-          for (const k of n.k || []) {
+          for (const k of this.sorted(n.k || [])) {
             if (!k.vis) continue;
             rows.push(k);
             if (k.d && this.expanded.has(k.rel.toLowerCase())) walk(k);
