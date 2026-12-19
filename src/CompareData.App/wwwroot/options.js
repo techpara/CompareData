@@ -17,6 +17,7 @@ const Options = {
 
   async show(sectionId) {
     let state = {}; try { state = await rpc.call('menu.state'); } catch { }
+    try { state.git = (await rpc.call('git.state')).registered; } catch { }
     const w = JSON.parse(JSON.stringify(Settings.v));   // working copy
     w.colors = { ...DEFAULTS.colors, ...(w.colors || {}) };
     let dirty = false;
@@ -70,7 +71,7 @@ const Options = {
     // ---------- pages ----------
     const pages = {
       startup: () => {
-        const cmds = [['menuSelectLeft', 'Select Left Side to Compare'], ['menuCompareTo', "Compare to '…' (after a left side is selected)"], ['menuCompareSelected', 'Compare Selected (two items selected)']];
+        const cmds = [['menuSelectLeft', 'Select Left Side to Compare'], ['menuCompareTo', "Compare to '…' (after a left side is selected)"], ['menuCompareSelected', 'Compare Selected (two items selected)'], ['menuCompareHead', 'Compare with HEAD (git)']];
         const grid = h('div', { class: 'o-grid', style: { gridTemplateColumns: '1fr 140px' } }, h('div', { class: 'o-th' }, 'Command'), h('div', { class: 'o-th' }, 'Location'));
         for (const [k, l] of cmds) grid.append(h('div', { class: 'o-td' }, l), h('select', { onchange: (e) => set(k, e.target.value === 'main') }, h('option', { value: 'main', selected: w[k] ? true : null }, 'Main menu'), h('option', { value: 'none', selected: !w[k] ? true : null }, 'None')));
         const sub2 = h('div', { class: 'o-indent' }, grid, chk('hideSelectLeftWhenSaved', 'Hide "Select Left" if there is already a saved selection'));
@@ -81,7 +82,12 @@ const Options = {
           hr(), head('Explorer Integration'),
           chk('contextMenu', 'Include CompareData in Explorer context menu', toggleSub),
           sub2,
-          note(`Right-click a file or folder → "Select Left Side to Compare", then right-click another → "Compare to '…'". Or select two items → "Compare Selected". On Windows 11 these are under "Show more options" (Shift+F10). Directory Opus shows them directly. Currently ${state.registered ? 'installed' : 'not installed'}.`)];
+          note(`Right-click a file or folder → "Select Left Side to Compare", then right-click another → "Compare to '…'". Or select two items → "Compare Selected". On Windows 11 these are under "Show more options" (Shift+F10). Directory Opus shows them directly. Currently ${state.registered ? 'installed' : 'not installed'}.`),
+          hr(), head('Git Integration'),
+          note(`Registers CompareData as "git difftool" and "git mergetool" (global git config; an existing diff.tool / merge.tool is kept). "git difftool" opens each changed file in a tab and git continues when you close it. "git mergetool" opens the merged file (left, starts as your side) against theirs (right): copy changes across, save, then close the tab and confirm it is resolved. Currently ${state.git ? 'registered' : 'not registered'}.`),
+          h('div', null, h('button', { class: 'btn', onclick: async () => {
+            try { const r = await rpc.call('git.set', { on: !state.git }); state.git = !state.git; if (r && r.note) ui.toast(r.note); show('startup'); } catch (e) { ui.error(e); }
+          } }, state.git ? 'Remove git difftool / mergetool' : 'Register as git difftool / mergetool'))];
       },
       tabs: () => [head('Tabs'),
         chk('openNextToActive', 'Open new tab next to active tab'),
@@ -198,10 +204,10 @@ const Options = {
     const bg = h('div', { class: 'modal-bg' });
     const close = () => { bg.remove(); document.removeEventListener('keydown', key, true); };
     const save = async () => {
-      const menuBefore = JSON.stringify([Settings.v.contextMenu, Settings.v.menuSelectLeft, Settings.v.menuCompareTo, Settings.v.menuCompareSelected, Settings.v.hideSelectLeftWhenSaved]);
+      const menuBefore = JSON.stringify([Settings.v.contextMenu, Settings.v.menuSelectLeft, Settings.v.menuCompareTo, Settings.v.menuCompareSelected, Settings.v.menuCompareHead, Settings.v.hideSelectLeftWhenSaved]);
       Settings.v = JSON.parse(JSON.stringify(w));
       await Settings.save();
-      const menuAfter = JSON.stringify([w.contextMenu, w.menuSelectLeft, w.menuCompareTo, w.menuCompareSelected, w.hideSelectLeftWhenSaved]);
+      const menuAfter = JSON.stringify([w.contextMenu, w.menuSelectLeft, w.menuCompareTo, w.menuCompareSelected, w.menuCompareHead, w.hideSelectLeftWhenSaved]);
       if (menuBefore !== menuAfter || (w.contextMenu && !state.registered)) { await rpc.call('menu.set', { on: w.contextMenu }).catch(ui.error); state.registered = w.contextMenu; }
       document.body.classList.toggle('small-buttons', w.largeButtons === false);
       Tabs.list.forEach((v) => v.onSettings && v.onSettings());

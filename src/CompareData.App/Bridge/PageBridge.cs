@@ -111,6 +111,14 @@ public sealed class PageBridge : IDisposable
                 };
             }
             case "menu.set": if (B("on")) ShellMenu.Register(); else ShellMenu.Unregister(); return null;
+            case "git.state": return new JsonObject { ["registered"] = await Task.Run(() => GitIntegration.IsRegistered) };
+            case "git.set":
+            {
+                var on = B("on");
+                var note = await Task.Run(() => { if (on) return GitIntegration.Register(); GitIntegration.Unregister(); return ""; });
+                return new JsonObject { ["note"] = note };
+            }
+            case "wait.done": GitIntegration.SignalDone(S("id"), B("ok")); return null;
             case "left.set": LeftSide.Set(S("path")); return null;
             case "left.clear": LeftSide.Clear(); return null;
 

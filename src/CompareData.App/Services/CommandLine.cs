@@ -10,9 +10,16 @@ namespace CompareData.App.Services;
 ///   --compare-to path                        compare the remembered left side with path
 ///   --compare-selected path                  one call per selected item (Explorer); two items are compared
 ///   --register / --unregister                add or remove the Explorer menu
+///   --git-register / --git-unregister        add or remove the git difftool/mergetool "comparedata"
+///   --difftool L R / --mergetool L R BASE MERGED   called by git; wait until the tab is closed (see GitIntegration)
+///   --compare-head path                      compare a file or folder with its HEAD version
 /// </summary>
 public static class CommandLine
 {
+    /// <summary>Set by --mergetool so the waiting process can restore the conflicted file if the merge is abandoned.</summary>
+    public static string? MergedPath;
+    public static byte[]? MergedOriginal;
+
     /// <summary>What the window should do: null = nothing (just exit). Otherwise a JSON message for the page.</summary>
     public static JsonObject? Handle(string[] args)
     {
@@ -27,6 +34,34 @@ public static class CommandLine
                 LeftSide.Set(Norm(Arg(1)));
                 SingleInstance.TrySend(new JsonObject { ["type"] = "left" }.ToJsonString(), 500);
                 return null;
+            case "--git-register": GitIntegration.Register(); return null;
+            case "--git-unregister": GitIntegration.Unregister(); return null;
+            case "--compare-head":
+            {
+                var p = Norm(Arg(1));
+                if (p.Length == 0) return null;
+                return Open(GitIntegration.HeadVersion(p), p);
+            }
+            case "--difftool":
+            {
+                var l = GitIntegration.RealSide(Arg(1)); var r = GitIntegration.RealSide(Arg(2));
+                var req = Open(l, r);
+                req["wait"] = Guid.NewGuid().ToString("N");
+                return req;
+            }
+            case "--mergetool":
+            {
+                // LOCAL REMOTE BASE MERGED. The left side is MERGED (seeded with LOCAL), the right side REMOTE.
+                var local = Path.GetFullPath(Arg(1)); var remote = Path.GetFullPath(Arg(2)); var merged = Path.GetFullPath(Arg(4));
+                MergedPath = merged;
+                MergedOriginal = GitIntegration.SeedMerged(local, merged);
+                var req = Open(merged, remote);
+                req["wait"] = Guid.NewGuid().ToString("N");
+                req["merge"] = true;
+                return req;
+            }
+            case "--request":   // a relaunch of ourselves (see App): the request travels as base64 JSON
+                return System.Text.Json.Nodes.JsonNode.Parse(Convert.FromBase64String(Arg(1))) as JsonObject;
             case "--compare-to":
                 return CompareWithLeft(Norm(Arg(1)));
             case "--compare-selected":

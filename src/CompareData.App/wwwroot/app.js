@@ -285,7 +285,7 @@ const DEFAULTS = {
   // Startup / Explorer integration
   restoreTabs: false, lastTabs: [],
   contextMenu: true,
-  menuSelectLeft: true, menuCompareTo: true, menuCompareSelected: true,
+  menuSelectLeft: true, menuCompareTo: true, menuCompareSelected: true, menuCompareHead: true,
   hideSelectLeftWhenSaved: false,
   // Tabs
   openNextToActive: false, warnCloseMultiple: true,
@@ -629,8 +629,12 @@ const Tabs = {
     if (view.isDirty && view.isDirty()) {
       if (!await ui.confirm('Unsaved changes', `Close "${view.title()}" without saving?`, 'Close without saving', { danger: true })) return;
     }
+    let resolved = true;
+    if (view.mergeMode) resolved = await ui.confirm('Merge', `Mark "${baseName(view.left)}" as resolved? Git will keep the saved file.`, 'Resolved');
     const i = this.list.indexOf(view);
+    if (i < 0) return;
     this.list.splice(i, 1);
+    if (view.waitId) rpc.call('wait.done', { id: view.waitId, ok: resolved }).catch(() => { });
     view.dispose && view.dispose();
     view.el.remove();
     if (this.active === view) this.activate(this.list[Math.max(0, i - 1)] || Home);
@@ -853,6 +857,13 @@ const App = {
       return this.newCompare(kind, left, right);
     } catch (e) { ui.error(e); }
   },
+  // git difftool / mergetool: the git process waits until this tab is closed (Tabs.close reports it).
+  async openForGit(r) {
+    const v = await this.openCompare(r.left, r.right);
+    if (!v) { rpc.call('wait.done', { id: r.wait, ok: false }).catch(() => { }); return; }
+    if (v.waitId) rpc.call('wait.done', { id: v.waitId, ok: false }).catch(() => { });   // same compare asked for again
+    v.waitId = r.wait; v.mergeMode = !!r.merge;
+  },
   // Sessions saved before Table Compare existed remember 'text' for CSV files: open those as a table.
   sessionKind(kind, l, r) { return kind === 'text' && (TABLE_EXT_RE.test(l || '') || TABLE_EXT_RE.test(r || '')) ? 'table' : kind; },
   openSession(s) { return this.openCompare(s.left, s.right, this.sessionKind(s.kind, s.left, s.right)); },
@@ -936,7 +947,8 @@ document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input,t
 // ---------- requests from the app (command line, Explorer menu) ----------
 rpc.on('request', (r) => {
   if (!r) return;
-  if (r.type === 'open') App.openCompare(r.left, r.right);
+  if (r.type === 'open' && r.wait) App.openForGit(r);
+  else if (r.type === 'open') App.openCompare(r.left, r.right);
   else if (r.type === 'left') { Home.refreshLeft(); ui.toast('Left side selected. Right-click another item → "Compare to …"'); }
 });
 rpc.on('closing', async () => {

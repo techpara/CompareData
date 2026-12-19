@@ -17,6 +17,8 @@ public static class ShellMenu
     const string SelectLeft = Prefix + "1SelectLeft";
     const string CompareTo = Prefix + "2CompareTo";
     const string CompareSel = Prefix + "3CompareSelected";
+    const string CompareHead = Prefix + "4CompareHead";
+    static readonly string[] HeadClasses = ["*", "Directory", Background];
     // Where each verb appears. Directory\Background = right-click on empty space inside a folder.
     const string Background = @"Directory\Background";
     static readonly string[] Classes = ["*", "Directory", "Drive", Background];
@@ -43,9 +45,11 @@ public static class ShellMenu
     /// <summary>Adds the menu items switched on in Options → Startup → Explorer Integration.</summary>
     public static void Register()
     {
-        foreach (var c in Classes) Delete(c, CompareSel);
+        foreach (var c in Classes) { Delete(c, CompareSel); Delete(c, CompareHead); }
         if (Store.Flag("menuCompareSelected", true))
             foreach (var c in SelectedClasses) SetVerb(c, CompareSel, "Compare Selected", "--compare-selected", "Document");
+        if (Store.Flag("menuCompareHead", true))
+            foreach (var c in HeadClasses) SetVerb(c, CompareHead, "Compare with HEAD (git)", "--compare-head", "Single");
         // The "is it installed" marker lives on this key, so always write it, then Refresh hides it if wanted.
         foreach (var c in SelectClasses) SetVerb(c, SelectLeft, SelectLabel(c), "--select-left", "Single", IconFile("left.ico"));
         Refresh();
@@ -59,7 +63,7 @@ public static class ShellMenu
     public static void Unregister()
     {
         foreach (var c in Classes)
-            foreach (var v in new[] { SelectLeft, CompareTo, CompareSel })
+            foreach (var v in new[] { SelectLeft, CompareTo, CompareSel, CompareHead })
                 try { Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{c}\shell\{v}", false); } catch { }
     }
 
