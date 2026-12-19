@@ -21,7 +21,7 @@ const FolderRules = { quick: 'Size + time', size: 'Size only', content: 'Content
 const DEFAULT_RULES = {
   size: true, time: true, tol: 2, dst: false, tz: false, attrs: [],
   nameCase: false, unicode: true, extAlign: false, aligns: [],
-  contents: false, cmode: 'binary', skipSame: false, override: true,
+  contents: false, cmode: 'binary', threads: 0, skipSame: false, override: true,
   expand: false, expandDiffs: false, skipHidden: false, followLinks: false, refresh: 0,
   incFiles: '', incDirs: '', skipSystem: true, filters: [],
 };

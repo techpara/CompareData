@@ -67,6 +67,7 @@ Views.folder.prototype.rulesDialog = async function () {
     radio('Binary comparison', radios, 'binary', { off: () => !w.contents }),
     radio('Text comparison (ignore line endings and trailing spaces)', radios, 'text', { off: () => !w.contents }),
     wchk('Skip if quick tests indicate files are the same', 'skipSame', { sub: true, off: () => !w.contents }),
+    h('div', { class: 'sd-row sub' }, numIn(() => w.threads, (x) => { w.threads = x; }, { off: () => !w.contents, max: 64 }), h('span', null, 'compare threads (0 = automatic; use 1 for a single spinning hard disk)')),
     wchk('Override quick test results', 'override', { title: 'On: the contents decide even when size or time differ. Off: files that fail the quick tests are different without being opened.', off: () => !w.contents }));
 
   // ---------- Handling ----------

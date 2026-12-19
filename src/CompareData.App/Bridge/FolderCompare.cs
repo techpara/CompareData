@@ -17,6 +17,7 @@ public static class FolderCompare
     /// <summary>What "the same" means plus the filters. Parsed from the page's rules object; without one, from the old Mode.</summary>
     sealed class Rules
     {
+        public int Threads;   // 0 = automatic
         public bool Size = true, Time = true, Dst, Tz, Contents, SkipSame, Override = true, TextMode;
         public bool NameCase, Unicode = true, FollowLinks, SkipSystem = true;
         public double Tol = 2;
@@ -44,6 +45,7 @@ public static class FolderCompare
             r.Size = Bool(j, "size", true); r.Time = Bool(j, "time", true); r.Tol = Math.Max(0, Num(j, "tol", 2));
             r.Dst = Bool(j, "dst", false); r.Tz = Bool(j, "tz", false);
             r.Contents = Bool(j, "contents", false); r.TextMode = (string?)j["cmode"] == "text";
+            r.Threads = (int)Math.Clamp(Num(j, "threads", 0), 0, 64);
             r.SkipSame = Bool(j, "skipSame", false); r.Override = Bool(j, "override", true);
             r.NameCase = Bool(j, "nameCase", false); r.Unicode = Bool(j, "unicode", true);
             r.FollowLinks = Bool(j, "followLinks", false); r.SkipSystem = Bool(j, "skipSystem", true);
@@ -63,6 +65,10 @@ public static class FolderCompare
         public Action<string> Progress = progress;
         public Rules R = Rules.From(o);
         public int Files;
+        /// <summary>Content compares are deferred during the walk and run in parallel afterwards.</summary>
+        public List<(JsonObject Node, FileInfo L, FileInfo R)> Pending = [];
+        /// <summary>Folder nodes in post-order (children first), so their status can be recomputed once the files are resolved.</summary>
+        public List<(JsonObject Node, JsonArray Kids, bool HasL, bool HasR)> Dirs = [];
         public long LastReport = Environment.TickCount64;
         public List<(string pat, bool dirOnly, bool rel)> Ex = [];
     }
@@ -96,6 +102,8 @@ public static class FolderCompare
         var root = new JsonObject { ["n"] = "", ["d"] = true };
         var kids = CompareDirs(c, l, r, "");
         root["k"] = kids;
+        root["s"] = Summary(kids, l != null, r != null);
+        ResolvePending(c);
         root["s"] = Summary(kids, l != null, r != null);
         return new JsonObject { ["root"] = root, ["files"] = c.Files };
     }
@@ -188,6 +196,7 @@ public static class FolderCompare
                 var kids = CompareDirs(c, ld, rd, childRel);
                 node["k"] = kids;
                 node["s"] = Summary(kids, lf != null, rf != null);
+                if (c.Pending.Count > 0 || c.R.Contents) c.Dirs.Add((node, kids, lf != null, rf != null));
             }
             else
             {
@@ -198,7 +207,9 @@ public static class FolderCompare
                 else if (rfi == null) node["s"] = "<";
                 else
                 {
-                    node["s"] = FilesSame(c, lfi, rfi) ? "=" : "!";
+                    var same = FilesSame(c, lfi, rfi);
+                    if (same == null) { node["s"] = "!"; c.Pending.Add((node, lfi, rfi)); }   // decided in ResolvePending
+                    else node["s"] = same.Value ? "=" : "!";
                     var dt = (lfi.LastWriteTimeUtc - rfi.LastWriteTimeUtc).TotalSeconds;
                     if (!SameTime(c.R, dt)) node["nw"] = dt > 0 ? "l" : "r";
                 }
@@ -228,7 +239,8 @@ public static class FolderCompare
         return false;
     }
 
-    static bool FilesSame(Ctx c, FileInfo l, FileInfo r)
+    /// <summary>true/false when the quick tests decide; null when the contents have to be read.</summary>
+    static bool? FilesSame(Ctx c, FileInfo l, FileInfo r)
     {
         var R = c.R;
         bool quick = true;
@@ -238,8 +250,36 @@ public static class FolderCompare
         if (!R.Contents) return quick;
         if (quick && R.SkipSame) return true;
         if (!quick && !R.Override) return false;
-        if (R.TextMode) return SameText(l.FullName, r.FullName, c.Ct);
-        return l.Length == r.Length && SameBytes(l.FullName, r.FullName, c.Ct);
+        if (R.Contents && !R.TextMode && l.Length != r.Length) return false;
+        return null;
+    }
+
+    static bool SameContents(Ctx c, FileInfo l, FileInfo r) =>
+        c.R.TextMode ? SameText(l.FullName, r.FullName, c.Ct) : SameBytes(l.FullName, r.FullName, c.Ct);
+
+    /// <summary>Runs the deferred content compares on several threads, then rebuilds every folder status bottom-up.</summary>
+    static void ResolvePending(Ctx c)
+    {
+        if (c.Pending.Count == 0) return;
+        var items = c.Pending.OrderByDescending(p => p.L.Length).ToArray();   // big files first: better load balance
+        var same = new bool[items.Length];
+        int threads = c.R.Threads > 0 ? c.R.Threads : Math.Min(Environment.ProcessorCount, 8);
+        int done = 0;
+        var gate = new object();
+        Parallel.For(0, items.Length, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = c.Ct }, i =>
+        {
+            same[i] = SameContents(c, items[i].L, items[i].R);
+            int n = Interlocked.Increment(ref done);
+            if (Environment.TickCount64 - Volatile.Read(ref c.LastReport) > 250)
+                lock (gate)
+                {
+                    if (Environment.TickCount64 - c.LastReport <= 250) return;
+                    c.LastReport = Environment.TickCount64;
+                    c.Progress($"Comparing contents {n:N0} / {items.Length:N0} — {items[i].L.Name}");
+                }
+        });
+        for (int i = 0; i < items.Length; i++) if (same[i]) items[i].Node["s"] = "=";
+        foreach (var (node, kids, hasL, hasR) in c.Dirs) node["s"] = Summary(kids, hasL, hasR);
     }
 
     /// <summary>Same text, ignoring line-ending style and trailing spaces. Big files fall back to a byte compare.</summary>
