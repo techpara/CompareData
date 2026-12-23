@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AppIconService.Attach(this);
         try { Icon = BitmapFrame.Create(new Uri("pack://application:,,,/app.ico")); } catch { }
         WindowPlacement.Restore(this);
         if (WindowState != WindowState.Minimized) _restoreState = WindowState;

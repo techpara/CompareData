@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <Resource Include="app.ico" />
+    <Resource Include="Resources\Icons\*.png" />
     <!-- The UI page. Embedded in the exe (so CompareData.exe works on its own) and unpacked to %LocalAppData%\CompareData\wwwroot at start. -->
     <!-- Explorer menu icons, unpacked to %LocalAppData%\CompareData\icons (a registry Icon value needs a file). -->
     <EmbeddedResource Include="Icons\*.ico" LogicalName="icons/%(Filename)%(Extension)" />
