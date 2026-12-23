@@ -34,6 +34,21 @@ const Options = {
       if (disabledFn) box.refresh = () => box.classList.toggle('o-dis', disabledFn());
       return box;
     };
+    // App icon choices (the app serves them as data: URIs); a click applies and saves at once.
+    const iconPicker = () => {
+      const box = h('div', { class: 'o-icons' });
+      rpc.call('appicon.get').then((r) => {
+        let cur = r.current;
+        const btns = r.items.map((it) => {
+          const b = h('button', { class: 'o-icon' + (it.n === cur ? ' sel' : ''), title: it.name,
+            onclick: async () => { try { await rpc.call('appicon.set', { n: it.n }); cur = it.n; btns.forEach((x, i) => x.classList.toggle('sel', r.items[i].n === cur)); } catch (e) { ui.error(e); } } },
+            h('img', { src: it.src, width: 64, height: 64 }), h('span', null, it.name));
+          return b;
+        });
+        box.append(...btns);
+      }).catch(() => { box.append(h('div', { class: 'o-note' }, 'Icons are not available.')); });
+      return box;
+    };
     const head = (t) => h('h2', null, t);
     const sub = (t) => h('h4', null, t);
     const note = (t) => h('div', { class: 'o-note' }, t);
@@ -102,7 +117,10 @@ const Options = {
         h('div', { class: 'o-colors' }, color('textChange', 'Changed line background'), color('textWord', 'Changed text'), color('textAdd', 'Line on one side only')),
         h('div', null, h('button', { class: 'btn', onclick: () => { w.colors = { ...DEFAULTS.colors }; mark(); show('appearance'); } }, 'Reset colors')),
         sub('Font'),
-        num('fontSize', 'Text and hex font size', 9, 22, 'px')],
+        num('fontSize', 'Text and hex font size', 9, 22, 'px'),
+        sub('App icon'),
+        note('Window and taskbar icon; applied as soon as you click one. The .exe file icon in Explorer stays as built.'),
+        iconPicker()],
       text: () => [head('Text Editing'),
         chk('autoIndent', 'Auto indent (Enter in the line editor keeps the indent)'),
         chk('findCurrentWord', 'Initialize "Text to find" to the selected text'),

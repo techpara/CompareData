@@ -32,8 +32,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        AppIconService.Attach(this);
-        try { Icon = BitmapFrame.Create(new Uri("pack://application:,,,/app.ico")); } catch { }
+        DarkTitleBar.Install(this);
+        AppIconService.Attach(this, false);
         WindowPlacement.Restore(this);
         if (WindowState != WindowState.Minimized) _restoreState = WindowState;
         StateChanged += (_, _) => { if (WindowState != WindowState.Minimized) _restoreState = WindowState; };

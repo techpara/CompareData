@@ -111,6 +111,18 @@ public sealed class PageBridge : IDisposable
                 };
             }
             case "menu.set": if (B("on")) ShellMenu.Register(); else ShellMenu.Unregister(); return null;
+            case "appicon.get":
+            {
+                var items = new JsonArray();
+                for (int i = 1; i <= AppIconService.Count; i++)
+                    items.Add(new JsonObject { ["n"] = i, ["name"] = AppIconService.Names[i - 1], ["src"] = AppIconService.DataUri(i) });
+                return new JsonObject { ["current"] = AppIconService.Current, ["items"] = items };
+            }
+            case "appicon.set":
+                AppIconService.Set(_win, (int?)a["n"] ?? 1);
+                // Explorer's menu entries carry the icon, so rewrite them with the new one.
+                await Task.Run(() => { if (ShellMenu.IsRegistered) ShellMenu.Register(); });
+                return null;
             case "git.state": return new JsonObject { ["registered"] = await Task.Run(() => GitIntegration.IsRegistered) };
             case "git.set":
             {

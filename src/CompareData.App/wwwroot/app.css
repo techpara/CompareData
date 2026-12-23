@@ -462,3 +462,8 @@ input[type=datetime-local] { background: #1f1f1f; color: var(--fg, #ddd); border
 .tc-pane .tok-com { color: #6a9955; font-style: italic; }
 .tc-pane .tok-prop, .tc-pane .tok-var { color: #9cdcfe; }
 .tc-pane .tok-tag { color: #569cd6; }
+
+.o-icons { display: grid; grid-template-columns: repeat(3, 100px); gap: 8px; }
+.o-icon { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; background: transparent; color: inherit; border: 2px solid transparent; border-radius: 6px; cursor: pointer; font: inherit; }
+.o-icon:hover { background: rgba(255,255,255,.06); }
+.o-icon.sel { border-color: #3a7bd5; }

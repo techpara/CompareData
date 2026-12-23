@@ -125,7 +125,8 @@ public static class ShellMenu
         var target = cls == Background ? @"%V\." : cls == "Drive" ? @"%1\." : "%1";
         using var k = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{cls}\shell\{verb}");
         k.SetValue("MUIVerb", label);
-        k.SetValue("Icon", icon != null ? $"\"{icon}\"" : $"\"{Exe}\",0");
+        var appIco = icon == null ? AppIconService.IcoPath() : null;   // the picked app icon (Options → Appearance)
+        k.SetValue("Icon", icon != null ? $"\"{icon}\"" : appIco != null ? $"\"{appIco}\"" : $"\"{Exe}\",0");
         k.SetValue("MultiSelectModel", multi);
         using var cmd = k.CreateSubKey("command");
         cmd.SetValue("", $"\"{Exe}\" {arg} \"{target}\"");
