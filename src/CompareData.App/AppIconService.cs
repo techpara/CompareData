@@ -45,21 +45,38 @@ namespace CompareData.App
             new BitmapImage(new Uri("pack://application:,,,/Resources/Icons/icon" + n + ".png", UriKind.Absolute));
 
         /// <summary>Remembers the choice and applies it to the window.</summary>
-        public static void Set(Window w, int n)
+        public static bool Set(Window w, int n)
         {
-            if (n < 1 || n > Count) return;
+            if (n < 1 || n > Count) return false;
+            bool changed = n != Current;
             try { Directory.CreateDirectory(Path.GetDirectoryName(FilePath)); File.WriteAllText(FilePath, n.ToString()); } catch { }
             Apply(w, n);
+            // Explorer's menu entries carry the icon, so rewrite them with the new one.
+            if (changed)
+                System.Threading.Tasks.Task.Run(() => { try { if (Services.ShellMenu.IsRegistered) Services.ShellMenu.Register(); } catch { } });
+            return changed;
         }
 
-        /// <summary>The icon as a data: URI, for pages that draw their own picker.</summary>
-        public static string DataUri(int n)
+        private static readonly string?[] _uris = new string?[Count + 1];
+
+        /// <summary>The icon as a data: URI (cached), for pages that draw their own picker. Null if the resource is missing.</summary>
+        public static string? DataUri(int n)
         {
-            var info = Application.GetResourceStream(new Uri("pack://application:,,,/Resources/Icons/icon" + n + ".png", UriKind.Absolute));
-            using (var ms = new MemoryStream())
+            if (n < 1 || n > Count) return null;
+            lock (_uris)
             {
-                info.Stream.CopyTo(ms);
-                return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
+                if (_uris[n] != null) return _uris[n];
+                try
+                {
+                    var info = Application.GetResourceStream(new Uri("pack://application:,,,/Resources/Icons/icon" + n + ".png", UriKind.Absolute));
+                    if (info == null) return null;
+                    using (var ms = new MemoryStream())
+                    {
+                        info.Stream.CopyTo(ms);
+                        return _uris[n] = "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
+                    }
+                }
+                catch { return null; }
             }
         }
 
@@ -82,15 +99,25 @@ namespace CompareData.App
                     Application.GetResourceStream(new Uri("pack://application:,,,/Resources/Icons/icon" + n + ".png", UriKind.Absolute)).Stream.CopyTo(ms);
                     png = ms.ToArray();
                 }
+                // PNG IHDR: width at byte 16, height at byte 20 (big-endian). ICO uses 0 for 256.
+                int w = 256, h = 256;
+                if (png.Length > 24)
+                {
+                    w = (png[16] << 24) | (png[17] << 16) | (png[18] << 8) | png[19];
+                    h = (png[20] << 24) | (png[21] << 16) | (png[22] << 8) | png[23];
+                }
                 Directory.CreateDirectory(dir);
-                using (var bw = new BinaryWriter(File.Create(path)))
+                var tmp = path + "." + Environment.ProcessId + ".tmp";
+                using (var bw = new BinaryWriter(File.Create(tmp)))
                 {
                     bw.Write((short)0); bw.Write((short)1); bw.Write((short)1);      // ICONDIR: reserved, type icon, 1 image
-                    bw.Write((byte)0); bw.Write((byte)0); bw.Write((byte)0); bw.Write((byte)0); // 256x256 (0), no palette
+                    bw.Write((byte)(w >= 256 ? 0 : w)); bw.Write((byte)(h >= 256 ? 0 : h)); // size (0 = 256)
+                    bw.Write((byte)0); bw.Write((byte)0);                            // no palette, reserved
                     bw.Write((short)1); bw.Write((short)32);                         // planes, bits per pixel
                     bw.Write(png.Length); bw.Write(22);                              // image size, offset
                     bw.Write(png);
                 }
+                File.Move(tmp, path, true);
                 return path;
             }
             catch { return null; }
@@ -101,12 +128,11 @@ namespace CompareData.App
             try { w.Icon = Load(n); } catch { }
         }
 
-        public static void Attach(Window w, bool settingsBar = true)
+        public static void Attach(Window w)
         {
             try
             {
                 Apply(w, Current);
-                if (settingsBar) AddSettingsBar(w);
                 w.SourceInitialized += (_, __) =>
                 {
                     var src = (HwndSource)PresentationSource.FromVisual(w);
@@ -125,30 +151,6 @@ namespace CompareData.App
                 };
             }
             catch { }
-        }
-
-        private static void AddSettingsBar(Window w)
-        {
-            var content = w.Content as UIElement;
-            if (content == null) return;
-            var back = w.Background as SolidColorBrush ?? new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x22));
-            var c = back.Color;
-            bool dark = (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) < 140;
-            var fg = new SolidColorBrush(dark ? Color.FromRgb(0xB8, 0xB8, 0xC0) : Color.FromRgb(0x44, 0x44, 0x4C));
-            var btn = new Button
-            {
-                Content = "\u2699  Settings", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(4, 3, 8, 3),
-                Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = fg,
-                Cursor = Cursors.Hand, ToolTip = "Settings (Ctrl+Shift+I)", HorizontalAlignment = HorizontalAlignment.Right
-            };
-            btn.Click += (_, __) => ShowSettings(w);
-            var bar = new Border { Background = back, Child = btn, Height = 28 };
-            var dock = new DockPanel { LastChildFill = true };
-            w.Content = null;
-            DockPanel.SetDock(bar, Dock.Top);
-            dock.Children.Add(bar);
-            dock.Children.Add(content);
-            w.Content = dock;
         }
 
         public static void ShowSettings(Window owner)
@@ -178,8 +180,7 @@ namespace CompareData.App
                 };
                 b.Click += (_, __) =>
                 {
-                    try { Directory.CreateDirectory(Path.GetDirectoryName(FilePath)); File.WriteAllText(FilePath, n.ToString()); } catch { }
-                    Apply(owner, n);
+                    Set(owner, n);
                     foreach (var other in grid.Children.OfType<Button>()) other.BorderBrush = Brushes.Transparent;
                     b.BorderBrush = accent;
                 };

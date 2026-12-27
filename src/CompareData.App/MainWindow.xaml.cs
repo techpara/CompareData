@@ -33,7 +33,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DarkTitleBar.Install(this);
-        AppIconService.Attach(this, false);
+        AppIconService.Attach(this);
         WindowPlacement.Restore(this);
         if (WindowState != WindowState.Minimized) _restoreState = WindowState;
         StateChanged += (_, _) => { if (WindowState != WindowState.Minimized) _restoreState = WindowState; };

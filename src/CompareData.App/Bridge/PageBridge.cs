@@ -115,14 +115,19 @@ public sealed class PageBridge : IDisposable
             {
                 var items = new JsonArray();
                 for (int i = 1; i <= AppIconService.Count; i++)
-                    items.Add(new JsonObject { ["n"] = i, ["name"] = AppIconService.Names[i - 1], ["src"] = AppIconService.DataUri(i) });
+                {
+                    var src = AppIconService.DataUri(i);
+                    if (src != null) items.Add(new JsonObject { ["n"] = i, ["name"] = AppIconService.Names[i - 1], ["src"] = src });
+                }
                 return new JsonObject { ["current"] = AppIconService.Current, ["items"] = items };
             }
             case "appicon.set":
-                AppIconService.Set(_win, (int?)a["n"] ?? 1);
-                // Explorer's menu entries carry the icon, so rewrite them with the new one.
-                await Task.Run(() => { if (ShellMenu.IsRegistered) ShellMenu.Register(); });
+            {
+                var n = (int?)a["n"];
+                if (n == null || n < 1 || n > AppIconService.Count) throw new ArgumentException("Invalid icon number");
+                AppIconService.Set(_win, n.Value);   // also refreshes the Explorer menu entries when the icon changed
                 return null;
+            }
             case "git.state": return new JsonObject { ["registered"] = await Task.Run(() => GitIntegration.IsRegistered) };
             case "git.set":
             {
