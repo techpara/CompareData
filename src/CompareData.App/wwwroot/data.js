@@ -594,7 +594,7 @@ if (typeof Views !== 'undefined') Views.data = class DataView extends CompareVie
     add('swap', 'swap', 'Swap', () => this.swap());
     add('reload', 'refresh', 'Reload', () => this.reload(), 'Reload both files (F5)');
     add('clear', 'del', 'Clear', () => this.clearAll(), 'Clear both sides (paths and text)');
-    add('text', 'textv', 'Text', () => App.openCompare(this.left, this.right, 'text'), 'Open as Text Compare');
+    add('text', 'textv', 'Text', () => App.openCompare(this.left, this.right, 'text', this.fromFolder), 'Open as Text Compare');
     tb.append(toolbarSep());
     this.fmtSel = h('select', { title: 'File format', onchange: (e) => { this.format = e.target.value; this.reparse(); } },
       ...Object.entries(DATA_FORMATS).map(([k, v]) => h('option', { value: k }, v)));
@@ -831,7 +831,7 @@ if (typeof Views !== 'undefined') Views.data = class DataView extends CompareVie
 
   async setPath(side, p) {
     if (this.S[side].dirty && !await ui.confirm('Unsaved changes', `Discard your changes to ${baseName(this[side])}?`, 'Discard', { danger: true })) { (side === 'left' ? this.pl : this.pr).set(this[side]); return; }
-    this[side] = p; this.reload();
+    super.setPath(side, p);
   }
 
   swap() {

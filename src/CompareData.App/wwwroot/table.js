@@ -77,7 +77,7 @@ Views.table = class TableView extends CompareView {
     tb.append(toolbarSep());
     add('swap', 'swap', 'Swap', () => this.swap());
     add('reload', 'refresh', 'Reload', () => this.reload(), 'Reload both files (F5)');
-    add('text', 'textv', 'Text', () => App.openCompare(this.left, this.right, 'text'), 'Open as Text Compare (to edit)');
+    add('text', 'textv', 'Text', () => App.openCompare(this.left, this.right, 'text', this.fromFolder), 'Open as Text Compare (to edit)');
     tb.append(toolbarSep());
     this.delimSel = h('select', { title: 'Column separator', onchange: (e) => { this.delim = e.target.value; this.reload(); } },
       ...Object.entries(DELIMS).map(([k, v]) => h('option', { value: k }, v)));

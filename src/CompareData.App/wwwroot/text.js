@@ -46,9 +46,9 @@ Views.text = class TextView extends CompareView {
     add('find', 'find', 'Find', () => this.showFind(), 'Find (Ctrl+F)');
     add('swap', 'swap', 'Swap', () => this.swap());
     add('reload', 'refresh', 'Reload', () => this.reload(), 'Reload both files (F5)');
-    add('table', 'tablev', 'Table', () => App.openCompare(this.left, this.right, 'table'), 'Open as Table Compare (CSV/TSV)');
-    add('data', 'datav', 'Data', () => App.openCompare(this.left, this.right, 'data'), 'Open as Data Compare (JSON / XML / YAML / .reg, ignores key order and formatting)');
-    add('hex', 'hexv', 'Hex', () => App.openCompare(this.left, this.right, 'hex'), 'Open these files in Hex Compare');
+    add('table', 'tablev', 'Table', () => App.openCompare(this.left, this.right, 'table', this.fromFolder), 'Open as Table Compare (CSV/TSV)');
+    add('data', 'datav', 'Data', () => App.openCompare(this.left, this.right, 'data', this.fromFolder), 'Open as Data Compare (JSON / XML / YAML / .reg, ignores key order and formatting)');
+    add('hex', 'hexv', 'Hex', () => App.openCompare(this.left, this.right, 'hex', this.fromFolder), 'Open these files in Hex Compare');
 
     this.pl = makePathBar(this, 'left', 'file');
     this.pr = makePathBar(this, 'right', 'file');
@@ -111,7 +111,7 @@ Views.text = class TextView extends CompareView {
 
   async setPath(side, p) {
     if (this.S[side].dirty && !await ui.confirm('Unsaved changes', `Discard your changes to ${baseName(this[side])}?`, 'Discard', { danger: true })) { (side === 'left' ? this.pl : this.pr).set(this[side]); return; }
-    this[side] = p; this.reload();
+    super.setPath(side, p);
   }
   async swap() { [this.left, this.right] = [this.right, this.left]; [this.S.left, this.S.right] = [this.S.right, this.S.left]; this.undoStack = []; this.afterLoad(); }
 
@@ -426,7 +426,7 @@ Views.text = class TextView extends CompareView {
     const L = this.S.left, R = this.S.right;
     const show = (cls, ...kids) => { b.className = 'banner ' + cls; b.style.display = 'flex'; b.append(...kids); };
     if ((L.meta && L.meta.binary) || (R.meta && R.meta.binary)) {
-      show('warn', 'This looks like a binary file.', h('button', { onclick: () => App.openCompare(this.left, this.right, 'hex') }, 'Open in Hex Compare'));
+      show('warn', 'This looks like a binary file.', h('button', { onclick: () => App.openCompare(this.left, this.right, 'hex', this.fromFolder) }, 'Open in Hex Compare'));
       return;
     }
     if (!this.left || !this.right || L.err || R.err) return;
@@ -653,7 +653,7 @@ Views.text = class TextView extends CompareView {
         { label: 'Choose another app…', disabled: !path, action: () => rpc.call('openWith', { path }) },
         ...(path ? App.openWithItems(path, '') : []),
         '-',
-        { label: 'Hex Compare', icon: M.hex, disabled: !this.left || !this.right, action: () => App.openCompare(this.left, this.right, 'hex') },
+        { label: 'Hex Compare', icon: M.hex, disabled: !this.left || !this.right, action: () => App.openCompare(this.left, this.right, 'hex', this.fromFolder) },
       ] },
       { label: 'Save File', icon: M.save, key: 'Ctrl+S', disabled: !this.S[side].dirty, action: () => this.save(side) },
       { label: 'Save File As…', key: 'F12', action: () => this.saveAs(side) },
@@ -835,7 +835,7 @@ Views.text = class TextView extends CompareView {
         const r = await rpc.call('text.save', { path, text: S.lines.join('\n') + (S.final && S.lines.length ? '\n' : ''), encoding: m.encoding, bom: m.bom, eol: m.eol, backup: App.backupOpts('save') });
         S.dirty = false;
         S.meta = { ...m, size: r.size, mtime: r.mtime };
-        if (path !== this[s]) { this[s] = path; this.touchSession(); }
+        if (path !== this[s]) { this.fromFolder = false; this[s] = path; this.touchSession(); }
         ui.toast('Saved ' + baseName(path));
       } catch (e) { ui.error(e); }
     }

@@ -22,7 +22,7 @@ Views.hex = class HexView extends CompareView {
     tb.append(toolbarSep());
     add('swap', 'swap', 'Swap', () => this.swap());
     add('reload', 'refresh', 'Reload', () => this.reload());
-    add('text', 'textv', 'Text', () => App.openCompare(this.left, this.right, 'text'), 'Open as Text Compare');
+    add('text', 'textv', 'Text', () => App.openCompare(this.left, this.right, 'text', this.fromFolder), 'Open as Text Compare');
     tb.append(toolbarSep());
     this.goto = h('input', { placeholder: 'Go to offset (hex)', style: { width: '150px' } });
     this.goto.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const o = parseInt(this.goto.value.replace(/^0x/i, ''), 16); if (!isNaN(o)) this.list.scrollTo(Math.floor(o / 16)); } });

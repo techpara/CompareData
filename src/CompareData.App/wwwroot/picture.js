@@ -249,7 +249,7 @@ Views.picture = class PictureView extends CompareView {
         '-', { label: 'Open left with default app', disabled: !this.left, action: () => rpc.call('open', { path: this.left }) },
         { label: 'Open right with default app', disabled: !this.right, action: () => rpc.call('open', { path: this.right }) },
         ...App.openWithItems(this.left, 'left'), ...App.openWithItems(this.right, 'right'),
-        { label: 'Compare as hex', disabled: !this.left || !this.right, action: () => App.openCompare(this.left, this.right, 'hex') },
+        { label: 'Compare as hex', disabled: !this.left || !this.right, action: () => App.openCompare(this.left, this.right, 'hex', this.fromFolder) },
       ]);
     });
   }

@@ -689,7 +689,7 @@ Views.folder = class FolderView extends CompareView {
 
   activate(n) {
     if (n.d) { this.toggle(n); return; }
-    App.openCompare(n.s === '>' ? '' : this.full('l', n), n.s === '<' ? '' : this.full('r', n));
+    App.openCompare(n.s === '>' ? '' : this.full('l', n), n.s === '<' ? '' : this.full('r', n), undefined, true);
   }
 
   key(e) {
@@ -763,14 +763,14 @@ Views.folder = class FolderView extends CompareView {
       n.d ? { label: 'Close Subfolders', action: () => this.openSub(n, false) } : null,
       n.d ? { label: 'Set as Base Folder', action: () => this.setPaths(this.exists(n, 'l') ? this.full('l', n) : this.left, this.exists(n, 'r') ? this.full('r', n) : this.right) } : null,
       n.d ? { label: 'Set as Base on Other Side', disabled: !here, action: () => side === 'l' ? this.setPaths(this.left, path) : this.setPaths(path, this.right) } : null,
-      { label: 'Open in New View', disabled: n.d ? !pairDir : !both, action: async () => { if (n.d) App.newCompare('folder', this.full('l', n), this.full('r', n)); else { const d = await App.detect(this.full('l', n), this.full('r', n)); App.newCompare(d.kind, d.left, d.right); } } },
+      { label: 'Open in New View', disabled: n.d ? !pairDir : !both, action: async () => { if (n.d) App.newCompare('folder', this.full('l', n), this.full('r', n)); else { const d = await App.detect(this.full('l', n), this.full('r', n)); App.newCompare(d.kind, d.left, d.right, { fromFolder: true }); } } },
       { label: 'Open With', sub: [
         { label: isFile ? 'Default application' : 'Open folder', icon: M.open, disabled: !here, action: () => rpc.call('open', { path }) },
         both ? '-' : null,
-        both ? { label: 'Text Compare', icon: M.text, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'text') } : null,
+        both ? { label: 'Text Compare', icon: M.text, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'text', true) } : null,
         both && ZIPLIKE_EXT_RE.test(n.n) ? { label: 'Compare as Archive', icon: M.structure, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'folder') } : null,
-        both ? { label: 'Hex Compare', icon: M.hex, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'hex') } : null,
-        both && IMAGE_EXT.test(n.n) ? { label: 'Picture Compare', icon: M.picture, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'picture') } : null,
+        both ? { label: 'Hex Compare', icon: M.hex, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'hex', true) } : null,
+        both && IMAGE_EXT.test(n.n) ? { label: 'Picture Compare', icon: M.picture, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'picture', true) } : null,
         n.d && n.s !== '<' && n.s !== '>' ? { label: 'Folder Compare (new tab)', icon: M.structure, action: () => App.openCompare(this.full('l', n), this.full('r', n), 'folder') } : null,
         isFile ? '-' : null,
         isFile ? { label: 'Choose another app…', disabled: !here, action: () => rpc.call('openWith', { path }) } : null,

@@ -445,7 +445,12 @@ const Sessions = {
     Home.render();
     return s;
   },
-  remove(id) { this.list = this.list.filter((x) => x.id !== id); this.save(); Home.render(); },
+  remove(...ids) {
+    const gone = new Set(ids);
+    this.list = this.list.filter((x) => !gone.has(x.id));
+    for (const v of Tabs.list) if (v.session && gone.has(v.session.id)) v.session = null;   // an open tab must not keep writing to a deleted entry
+    this.save(); Home.render();
+  },
   recentPaths(kind) {
     const out = new Set();
     for (const s of [...this.list].sort((a, b) => b.used - a.used)) {
@@ -652,7 +657,7 @@ const Tabs = {
   },
   cycle(d) { const i = this.list.indexOf(this.active); this.activate(this.list[(i + d + this.list.length) % this.list.length]); },
   rememberTabs: debounce(() => {
-    const t = Tabs.list.filter((v) => v !== Home && (v.left || v.right)).map((v) => v.kind === 'merge' ? { kind: v.kind, left: v.left, right: v.right, base: v.base, out: v.out } : { kind: v.kind, left: v.left, right: v.right });
+    const t = Tabs.list.filter((v) => v !== Home && (v.left || v.right)).map((v) => v.kind === 'merge' ? { kind: v.kind, left: v.left, right: v.right, base: v.base, out: v.out } : { kind: v.kind, left: v.left, right: v.right, ...(v.fromFolder ? { fromFolder: true } : {}) });
     if (JSON.stringify(t) === JSON.stringify(Settings.v.lastTabs || [])) return;
     Settings.v.lastTabs = t; Settings.save();
   }, 800),
@@ -694,9 +699,11 @@ class CompareView {
     return `${baseName(this.left) || '…'} <--> ${baseName(this.right) || '…'}`;
   }
   tooltip() { return `${KIND[this.kind].title}\n${this.left || '(none)'}\n${this.right || '(none)'}`; }
-  touchSession() { this.session = Sessions.touch(this.kind, this.left, this.right); Tabs.render(); }
-  setPath(side, p) { this[side] = p; this.reload(); }
-  setPaths(l, r) { this.left = l; this.right = r; this.reload(); }
+  // fromFolder: a file pair opened from a folder compare. It belongs to that folder's session, so it is not auto-saved
+  // on its own - until the user points the tab at another file.
+  touchSession() { if (!this.fromFolder) this.session = Sessions.touch(this.kind, this.left, this.right); Tabs.render(); }
+  setPath(side, p) { this.fromFolder = false; this[side] = p; this.reload(); }
+  setPaths(l, r) { this.fromFolder = false; this.left = l; this.right = r; this.reload(); }
   swap() { [this.left, this.right] = [this.right, this.left]; this.reload(); }
   async reload() { }
   updateTitle() { Tabs.render(); if (Tabs.active === this) rpc.call('setTitle', { title: this.title() + ' - CompareData' }).catch(() => { }); }
@@ -789,14 +796,20 @@ const Home = {
       node(0, 'Saved', { toggle: this.open.saved, onclick: tog('saved'), count: saved.length });
       if (this.open.saved) for (const s of saved) sess(s, 1);
     }
-    node(0, 'Auto-saved', { toggle: this.open.auto, onclick: tog('auto') });
+    // Right-click on "Auto-saved" or one of its date groups. Named sessions are never touched.
+    const groupMenu = (e, label, list) => ui.menu(e.clientX, e.clientY, [
+      { label: 'Clear Contents', icon: ICONS_MENU.del, disabled: !list.length, action: () => this.clearAuto(label, list) },
+      '-',
+      { label: 'Expand All', action: () => this.expandAuto(buckets, true) },
+      { label: 'Collapse All', action: () => this.expandAuto(buckets, false) }]);
+    node(0, 'Auto-saved', { toggle: this.open.auto, onclick: tog('auto'), onctx: (e) => groupMenu(e, 'Auto-saved', [...buckets.values()].flat()) });
     if (this.open.auto) {
       let gi = 0;
       for (const [label, list] of buckets) {
         const key = 'g' + gi++;
         const k2 = 'b:' + label;
         const isOpen = this.open[k2] ?? (key === 'g0' || !!this.filter);
-        node(1, label, { toggle: isOpen, count: list.length, onclick: () => { this.open[k2] = !isOpen; this.renderTree(); } });
+        node(1, label, { toggle: isOpen, count: list.length, onclick: () => { this.open[k2] = !isOpen; this.renderTree(); }, onctx: (e) => groupMenu(e, label, list) });
         if (isOpen) for (const s of list) sess(s, 2);
       }
       if (!buckets.size) t.append(h('div', { style: { padding: '4px 40px', color: '#777' } }, this.filter ? 'No matches' : 'Nothing yet'));
@@ -823,6 +836,18 @@ const Home = {
     if (n.trim()) s.name = n.trim(); else delete s.name;
     Sessions.save(); this.render();
   },
+  expandAuto(buckets, on) {
+    if (on) this.open.auto = true;
+    for (const label of buckets.keys()) this.open['b:' + label] = on;
+    this.renderTree();
+  },
+  async clearAuto(label, list) {
+    const what = `${list.length} auto-saved session(s)${this.filter ? ' matching the search' : ''}`;
+    if (!await ui.confirm('Clear Contents', `Remove ${what} from "${label}"? Saved (named) sessions and your files are not affected.`, 'Clear', { danger: true })) return;
+    const ids = list.filter((s) => !s.name).map((s) => s.id);
+    if (ids.includes(this.selected)) this.selected = null;
+    Sessions.remove(...ids);
+  },
   async del(s) { Sessions.remove(s.id); if (this.selected === s.id) this.selected = null; this.render(); },
   render() { if (!this.el) return; this.renderTree(); this.renderInfo(); },
 };
@@ -838,6 +863,7 @@ const IMAGE_EXT = /\.(png|jpe?g|jfif|gif|bmp|webp|ico|svg|avif|tiff?|heic|heif|j
 const App = {
   newCompare(kind, left = '', right = '', extra = null) {
     const v = new Views[kind](left, right, extra);
+    v.fromFolder = !!(extra && extra.fromFolder) && KIND[kind].pick !== 'folder';
     Tabs.add(v);
     if (left || right || (extra && extra.base)) v.reload(); else v.focusPath && v.focusPath();
     return v;
@@ -860,14 +886,14 @@ const App = {
     if ((L && L.binary) || (R && R.binary)) return { kind: 'hex', left, right };
     return { kind: 'text', left, right };
   },
-  async openCompare(left, right, kind) {
+  async openCompare(left, right, kind, fromFolder = false) {
     try {
       if (!kind) ({ kind, left, right } = await this.detect(left, right));
       // Reuse an open tab for the same compare.
       const k = (s) => (s || '').toLowerCase();
       const open = Tabs.list.find((v) => v.kind === kind && k(v.left) === k(left) && k(v.right) === k(right));
       if (open) { Tabs.activate(open); return open; }
-      return this.newCompare(kind, left, right);
+      return this.newCompare(kind, left, right, { fromFolder });
     } catch (e) { ui.error(e); }
   },
   // Three-way merge: left and right changed base; the result goes to out.
