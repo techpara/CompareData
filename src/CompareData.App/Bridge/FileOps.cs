@@ -448,11 +448,12 @@ public static class FileOps
         Directory.CreateDirectory(path);
     }
 
-    /// <summary>Byte-for-byte compare of two files.</summary>
-    public static bool SameContent(string a, string b)
+    /// <summary>Byte-for-byte compare of two files; with ignoreEol, text files that differ only in line endings are the same.</summary>
+    public static bool SameContent(string a, string b, bool ignoreEol = false)
     {
         var fa = new FileInfo(a); var fb = new FileInfo(b);
         if (!fa.Exists || !fb.Exists) throw new FileNotFoundException("Not found: " + (fa.Exists ? b : a));
+        if (ignoreEol) return FolderCompare.SameBytesEol(a, b, CancellationToken.None);
         return fa.Length == fb.Length && FolderCompare.SameBytes(a, b, CancellationToken.None);
     }
 

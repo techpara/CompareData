@@ -19,6 +19,7 @@ public static class FolderCompare
     {
         public int Threads;   // 0 = automatic
         public bool Size = true, Time = true, Dst, Tz, Contents, SkipSame, Override = true, TextMode;
+        public bool IgnoreEol = true;   // text files that differ only in line endings (CRLF / LF / CR) count as the same
         public bool NameCase, Unicode = true, FollowLinks, SkipSystem = true;
         public double Tol = 2;
         public FileAttributes Attr;
@@ -44,7 +45,7 @@ public static class FolderCompare
             }
             r.Size = Bool(j, "size", true); r.Time = Bool(j, "time", true); r.Tol = Math.Max(0, Num(j, "tol", 2));
             r.Dst = Bool(j, "dst", false); r.Tz = Bool(j, "tz", false);
-            r.Contents = Bool(j, "contents", false); r.TextMode = (string?)j["cmode"] == "text";
+            r.Contents = Bool(j, "contents", false); r.TextMode = (string?)j["cmode"] == "text"; r.IgnoreEol = Bool(j, "eol", true);
             r.Threads = (int)Math.Clamp(Num(j, "threads", 0), 0, 64);
             r.SkipSame = Bool(j, "skipSame", false); r.Override = Bool(j, "override", true);
             r.NameCase = Bool(j, "nameCase", false); r.Unicode = Bool(j, "unicode", true);
@@ -247,15 +248,18 @@ public static class FolderCompare
         if (R.Size && l.Length != r.Length) quick = false;
         if (quick && R.Time && !SameTime(R, (l.LastWriteTimeUtc - r.LastWriteTimeUtc).TotalSeconds)) quick = false;
         if (quick && R.Attr != 0 && ((l.Attributes ^ r.Attributes) & R.Attr) != 0) quick = false;
-        if (!R.Contents) return quick;
+        // Without a content rule, a pair that only differs in size may still be a line-ending change: read it to find out.
+        if (!R.Contents) return !quick && R.IgnoreEol && l.Length != r.Length ? null : quick;
         if (quick && R.SkipSame) return true;
-        if (!quick && !R.Override) return false;
-        if (R.Contents && !R.TextMode && l.Length != r.Length) return false;
+        if (!quick && !R.Override) return R.IgnoreEol && l.Length != r.Length ? null : false;   // a size change may still be only a line-ending change
+        if (R.Contents && !R.TextMode && !R.IgnoreEol && l.Length != r.Length) return false;
         return null;
     }
 
     static bool SameContents(Ctx c, FileInfo l, FileInfo r) =>
-        c.R.TextMode ? SameText(l.FullName, r.FullName, c.Ct) : SameBytes(l.FullName, r.FullName, c.Ct);
+        c.R.TextMode ? SameText(l.FullName, r.FullName, c.Ct)
+        : c.R.IgnoreEol ? SameBytesEol(l.FullName, r.FullName, c.Ct)
+        : SameBytes(l.FullName, r.FullName, c.Ct);
 
     /// <summary>Runs the deferred content compares on several threads, then rebuilds every folder status bottom-up.</summary>
     static void ResolvePending(Ctx c)
@@ -301,6 +305,67 @@ public static class FolderCompare
         }
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Byte compare that treats CRLF, LF and a lone CR as the same line ending. Files that look binary
+    /// (a NUL in the first 8 KB, which also covers UTF-16) and very big files are compared byte for byte.</summary>
+    public static bool SameBytesEol(string a, string b, CancellationToken ct)
+    {
+        try
+        {
+            using var fa = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+            using var fb = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16);
+            if (fa.Length == fb.Length && SameBytes(a, b, ct)) return true;
+            if (fa.Length > (256L << 20) || fb.Length > (256L << 20) || LooksBinary(fa) || LooksBinary(fb)) return false;
+            var ra = new EolReader(fa); var rb = new EolReader(fb);
+            int n = 0;
+            while (true)
+            {
+                int x = ra.Next(), y = rb.Next();
+                if (x != y) return false;
+                if (x < 0) return true;
+                if ((++n & 0xFFFF) == 0) ct.ThrowIfCancellationRequested();
+            }
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    static bool LooksBinary(FileStream s)
+    {
+        var buf = new byte[8192];
+        s.Position = 0;
+        int n = s.Read(buf, 0, buf.Length);
+        s.Position = 0;
+        return buf.AsSpan(0, n).IndexOf((byte)0) >= 0;
+    }
+
+    /// <summary>Reads a stream with every CRLF and lone CR turned into LF.</summary>
+    sealed class EolReader(Stream s)
+    {
+        readonly byte[] buf = new byte[1 << 16];
+        int p, n;
+        bool eof;
+
+        int Raw()
+        {
+            if (p >= n)
+            {
+                if (eof) return -1;
+                n = s.Read(buf, 0, buf.Length); p = 0;
+                if (n == 0) { eof = true; return -1; }
+            }
+            return buf[p++];
+        }
+
+        public int Next()
+        {
+            int c = Raw();
+            if (c != '\r') return c;
+            int d = Raw();
+            if (d != '\n' && d != -1) p--;   // not a CRLF pair: give the byte back
+            return '\n';
+        }
     }
 
     static string Summary(JsonArray kids, bool hasL, bool hasR)

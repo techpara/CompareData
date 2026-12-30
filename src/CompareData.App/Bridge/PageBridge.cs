@@ -197,7 +197,7 @@ public sealed class PageBridge : IDisposable
             }
             case "touch": { var p = W("path"); var t = L("time"); var rec = B("recurse"); await Task.Run(() => FileOps.Touch(p, t, rec)); return null; }
             case "mkdir": { var p = W("path"); await Task.Run(() => FileOps.NewFolder(p)); return null; }
-            case "sameContent": { var l = P("left"); var r = P("right"); return await Task.Run(() => FileOps.SameContent(l, r)); }
+            case "sameContent": { var l = P("left"); var r = P("right"); var eol = B("eol"); return await Task.Run(() => FileOps.SameContent(l, r, eol)); }
             case "properties": FileOps.Properties(P("path")); return null;
             case "cmdHere": FileOps.CommandPrompt(P("path")); return null;
 

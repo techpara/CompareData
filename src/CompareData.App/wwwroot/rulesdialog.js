@@ -63,6 +63,7 @@ Views.folder.prototype.rulesDialog = async function () {
     wchk('Align filenames with different Unicode normalization forms', 'unicode'),
     h('div', { class: 'sd-hr' }),
     title('Requires opening files:'),
+    chk('Ignore line-ending differences (CRLF / LF) in text files', () => w.eol !== false, (x) => { w.eol = x; }, { title: 'Two text files that differ only in their line endings are shown as the same. Files that differ in size are opened to check this.' }),
     wchk('Compare contents', 'contents'),
     radio('Binary comparison', radios, 'binary', { off: () => !w.contents }),
     radio('Text comparison (ignore line endings and trailing spaces)', radios, 'text', { off: () => !w.contents }),

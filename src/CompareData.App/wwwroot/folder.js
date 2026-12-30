@@ -21,7 +21,7 @@ const FolderRules = { quick: 'Size + time', size: 'Size only', content: 'Content
 const DEFAULT_RULES = {
   size: true, time: true, tol: 2, dst: false, tz: false, attrs: [],
   nameCase: false, unicode: true, extAlign: false, aligns: [],
-  contents: false, cmode: 'binary', threads: 0, skipSame: false, override: true,
+  contents: false, cmode: 'binary', eol: true, threads: 0, skipSame: false, override: true,
   expand: false, expandDiffs: false, skipHidden: false, followLinks: false, refresh: 0,
   incFiles: '', incDirs: '', skipSystem: true, filters: [],
 };
@@ -413,10 +413,11 @@ Views.folder = class FolderView extends CompareView {
       const dt = (L.lt || 0) - (R.rt || 0), r = this.rules;
       if (!this.timeSame(dt)) m.nw = dt > 0 ? 'l' : 'r';
       const quick = (!r.size || L.ls === R.rs) && (!r.time || this.timeSame(dt));
-      if (!r.contents) m.s = quick ? '=' : '!';
-      else if (quick && r.skipSame) m.s = '=';
-      else if (!quick && !r.override) m.s = '!';
-      else m.s = L.ls === R.rs && await rpc.call('sameContent', { left: fl, right: fr }) ? '=' : '!';
+      // Same decisions as FilesSame in FolderCompare.cs: a size difference may be only a line-ending change.
+      const eol = r.eol !== false, maybeEol = eol && L.ls !== R.rs;
+      if (quick && (!r.contents || r.skipSame)) m.s = '=';
+      else if (!quick && !(r.contents && r.override) && !maybeEol) m.s = '!';
+      else m.s = (eol || L.ls === R.rs) && await rpc.call('sameContent', { left: fl, right: fr, eol }) ? '=' : '!';
     }
     const kids = parent.k;
     kids.splice(kids.indexOf(L), 1, m);
@@ -1029,7 +1030,7 @@ Views.folder = class FolderView extends CompareView {
       for (const f of files) {
         if (stopped) break;
         busy.set(`${++i} / ${files.length} — ${f.n}`, i / files.length);
-        const eq = await rpc.call('sameContent', { left: this.full('l', f), right: this.full('r', f) });
+        const eq = await rpc.call('sameContent', { left: this.full('l', f), right: this.full('r', f), eol: this.rules.eol !== false });
         f.s = eq ? '=' : '!';
         this.logd(`${eq ? 'Same' : 'Different'}: ${f.rel || f.n}`);
         if (f.relL === undefined) {
