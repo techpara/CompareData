@@ -25,3 +25,8 @@ Beyond Compare–style compare tool. Its structure copies ProjectHub: .NET 10 WP
 - VList rows are rebuilt by `refresh()`. Don't call it from a mousedown handler, because that swallows dblclick. Restyle rows in place instead (see `TextView.setCaret`).
 - Explorer starts one process per selected item for "Compare Selected" (MultiSelectModel=Document). `CommandLine.Collect` gathers them through `pending.txt` and a mutex.
 - Building can't happen in the cloud sandbox (nuget is blocked). Compile-check the non-WPF C# against stubs and test the UI in headless Chrome with a mock `chrome.webview`.
+
+## Shared look (Techpara.Common)
+
+- The app references `..\SharedKit\Code\desktop`. `SharedLook.cs` says which shared colour each CSS variable of the page gets; the theme is read from `%AppData%\Techpara\theme.json` at start-up and set before the page's own scripts run.
+- In the page, use the CSS variables, not fixed greys or blues. Their values in the page are only a fallback (the page also runs without the app).

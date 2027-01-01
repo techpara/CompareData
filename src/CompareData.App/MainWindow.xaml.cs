@@ -59,7 +59,7 @@ public partial class MainWindow : Window
         string root;
         try { root = UnpackWebRoot(); }
         catch (Exception ex) { ShowError("Could not unpack the CompareData page: " + ex.Message); return; }
-        Web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 0x2b, 0x2b, 0x2b);
+        Web.DefaultBackgroundColor = System.Drawing.ColorTranslator.FromHtml(new Techpara.Common.ThemeFile().Load().Colour("Ground"));
         try
         {
             var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CompareData", "WebView2");
@@ -93,6 +93,7 @@ public partial class MainWindow : Window
                 ShowError("Could not load the CompareData page (" + a.WebErrorStatus + "). Restart CompareData.");
         };
         core.ProcessFailed += (_, a) => { if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) ShowError("The web view stopped — restart CompareData."); };
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(SharedLook.PageScript());
         core.Navigate($"https://{Host}/index.html");
     }
 

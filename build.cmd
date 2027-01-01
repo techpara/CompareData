@@ -1,6 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+if not exist "..\SharedKit\Code\desktop\Techpara.Common.Wpf\Techpara.Common.Wpf.csproj" (
+  echo The shared library is missing: CompareData needs the SharedKit folder next to its own folder.
+  goto :fail
+)
 set DIST=%~dp0dist
 set BASE=-c Release -r win-x64 --self-contained false -p:DebugType=none
 set SINGLE=-p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true

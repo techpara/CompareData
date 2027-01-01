@@ -64,3 +64,10 @@ Use Tools → Options to open the Options window. It has a search box and these 
 | Explorer menu | `HKCU\Software\Classes\*\shell\CompareData.*` and `...\Directory\shell\CompareData.*` |
 
 To remove CompareData, run `CompareData.exe --unregister` and then delete these folders.
+
+## Shared look
+
+Colours and font come from the theme shared by all Techpara apps. Change them with the **Theme** button in Project Hub (it opens the
+Theme editor in TechparaGallery), press Save there, and restart this app.
+
+Building needs the `SharedKit` folder next to this project's folder.

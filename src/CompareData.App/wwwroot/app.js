@@ -730,7 +730,7 @@ const Home = {
       h('div', { class: 'tiles-wrap' },
         h('div', { class: 'hint' }, 'Drag folders or files onto a session icon', h('br'), 'or click a session icon to begin:'),
         tiles,
-        h('div', { class: 'hint', style: { fontSize: '12px', color: '#777' } }, 'Drop two items anywhere on this page to compare them. In Explorer, right-click → "Select Left Side to Compare", then right-click another item → "Compare to …".')));
+        h('div', { class: 'hint', style: { fontSize: '12px', color: 'var(--dim)' } }, 'Drop two items anywhere on this page to compare them. In Explorer, right-click → "Select Left Side to Compare", then right-click another item → "Compare to …".')));
     this.el = h('div', null, h('div', { class: 'home' },
       h('div', { class: 'side' }, h('h3', null, 'Sessions'), this.tree, h('div', { class: 'bottom' }, search)),
       main));
@@ -812,13 +812,13 @@ const Home = {
         node(1, label, { toggle: isOpen, count: list.length, onclick: () => { this.open[k2] = !isOpen; this.renderTree(); }, onctx: (e) => groupMenu(e, label, list) });
         if (isOpen) for (const s of list) sess(s, 2);
       }
-      if (!buckets.size) t.append(h('div', { style: { padding: '4px 40px', color: '#777' } }, this.filter ? 'No matches' : 'Nothing yet'));
+      if (!buckets.size) t.append(h('div', { style: { padding: '4px 40px', color: 'var(--dim)' } }, this.filter ? 'No matches' : 'Nothing yet'));
     }
   },
   renderInfo() {
     const s = Sessions.list.find((x) => x.id === this.selected);
     this.info.innerHTML = '';
-    if (!s) { this.info.append(h('div', { style: { color: '#777', paddingTop: '6px' } }, 'Pick a session on the left, or start a new compare below.')); return; }
+    if (!s) { this.info.append(h('div', { style: { color: 'var(--dim)', paddingTop: '6px' } }, 'Pick a session on the left, or start a new compare below.')); return; }
     this.info.append(
       h('h2', null, h('span', { html: icon(KIND[s.kind].icon, 18) }), s.name || `${baseName(s.left)} <--> ${baseName(s.right)}`),
       h('div', { class: 'p' }, KIND[s.kind].title + ' · last used ' + fmtTime(s.used)),
@@ -937,7 +937,7 @@ const App = {
       ['Ctrl+S', 'Save edited text'], ['Ctrl+Z', 'Undo text edit'], ['Ctrl+F / F3', 'Find in text'], ['Double-click a line', 'Edit that line'], ['Alt+→ / Alt+←', 'Copy current difference to right / left'],
       ['F9 / Shift+F9', 'Merge: next / previous unresolved conflict'], ['Alt+← / Alt+↓ / Alt+→', 'Merge: take left / base / right for the current section'],
       ['Enter', 'Folder compare: open the selected files'], ['Ctrl+wheel, +/−, 0', 'Picture compare: zoom, fit']];
-    ui.alert('Keyboard shortcuts', h('table', { style: { borderSpacing: '14px 4px' } }, ...rows.map(([k, d]) => h('tr', null, h('td', { style: { color: '#9a9a9a', whiteSpace: 'nowrap' } }, k), h('td', null, d)))));
+    ui.alert('Keyboard shortcuts', h('table', { style: { borderSpacing: '14px 4px' } }, ...rows.map(([k, d]) => h('tr', null, h('td', { style: { color: 'var(--dim)', whiteSpace: 'nowrap' } }, k), h('td', null, d)))));
   },
 };
 

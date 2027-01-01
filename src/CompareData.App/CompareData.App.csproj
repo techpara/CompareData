@@ -15,6 +15,8 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <!-- No package .xml docs next to the single-file exe. -->
     <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+    <!-- Shared desktop library (Techpara.Common): the sibling SharedKit repo, or -p:SharedKitDir=... -->
+    <SharedKitDir Condition="'$(SharedKitDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\SharedKit\Code\</SharedKitDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -34,6 +36,10 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
     <PackageReference Include="PdfPig" Version="0.1.*" />
     <PackageReference Include="SharpCompress" Version="0.50.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(SharedKitDir)\desktop\Techpara.Common.Wpf\Techpara.Common.Wpf.csproj" />
   </ItemGroup>
 
 </Project>

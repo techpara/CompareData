@@ -10,6 +10,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Techpara.Common.Wpf.AppTheme.ApplySaved(this);
 
         System.Text.Json.Nodes.JsonObject? request;
         try { request = CommandLine.Handle(e.Args); }
